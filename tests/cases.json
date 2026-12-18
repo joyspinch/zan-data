@@ -1,0 +1,687 @@
+{
+  "async_mt_pool": {
+    "arc": true,
+    "out": "tests/conformance/async_mt_pool.out",
+    "src": "tests/conformance/async_mt_pool.zan"
+  },
+  "bm25_postings": {
+    "arc": true,
+    "out": "tests/conformance/bm25_postings.out",
+    "src": "tests/conformance/bm25_postings.zan"
+  },
+  "connection_lock_handover": {
+    "arc": true,
+    "out": "tests/conformance/connection_lock_handover.out",
+    "src": "tests/conformance/connection_lock_handover.zan"
+  },
+  "data_connectors_hardening": {
+    "arc": true,
+    "out": "tests/conformance/data_connectors_hardening.out",
+    "src": "tests/conformance/data_connectors_hardening.zan"
+  },
+  "data_enterprise_null_binding": {
+    "arc": true,
+    "out": "tests/conformance/data_enterprise_null_binding.out",
+    "src": "tests/conformance/data_enterprise_null_binding.zan"
+  },
+  "data_enterprise_pg_transactions": {
+    "arc": true,
+    "out": "tests/conformance/data_enterprise_pg_transactions.out",
+    "src": "tests/conformance/data_enterprise_pg_transactions.zan"
+  },
+  "data_enterprise_safety": {
+    "arc": true,
+    "out": "tests/conformance/data_enterprise_safety.out",
+    "src": "tests/conformance/data_enterprise_safety.zan"
+  },
+  "data_enterprise_sqlserver_gate": {
+    "arc": true,
+    "out": "tests/conformance/data_enterprise_sqlserver_gate.out",
+    "src": "tests/conformance/data_enterprise_sqlserver_gate.zan"
+  },
+  "data_hardening": {
+    "arc": true,
+    "out": "tests/conformance/data_hardening.out",
+    "src": "tests/conformance/data_hardening.zan"
+  },
+  "data_orm_hardening": {
+    "arc": true,
+    "out": "tests/conformance/data_orm_hardening.out",
+    "src": "tests/conformance/data_orm_hardening.zan"
+  },
+  "data_wire_audit_hardening": {
+    "arc": true,
+    "out": "tests/conformance/data_wire_audit_hardening.out",
+    "src": "tests/conformance/data_wire_audit_hardening.zan"
+  },
+  "database_tracing": {
+    "arc": true,
+    "out": "tests/conformance/database_tracing.out",
+    "src": "tests/conformance/database_tracing.zan"
+  },
+  "db_cell_types": {
+    "arc": true,
+    "out": "tests/conformance/db_cell_types.out",
+    "src": "tests/conformance/db_cell_types.zan"
+  },
+  "db_error_throw": {
+    "arc": true,
+    "out": "tests/conformance/db_error_throw.out",
+    "src": "tests/conformance/db_error_throw.zan"
+  },
+  "db_null_distinct": {
+    "arc": true,
+    "out": "tests/conformance/db_null_distinct.out",
+    "src": "tests/conformance/db_null_distinct.zan"
+  },
+  "db_pool": {
+    "arc": true,
+    "out": "tests/conformance/db_pool.out",
+    "src": "tests/conformance/db_pool.zan"
+  },
+  "db_pool_lifecycle": {
+    "arc": true,
+    "out": "tests/conformance/db_pool_lifecycle.out",
+    "src": "tests/conformance/db_pool_lifecycle.zan"
+  },
+  "ecosystem_cron_and_linq_extensions": {
+    "arc": true,
+    "out": "tests/conformance/ecosystem_cron_and_linq_extensions.out",
+    "src": "tests/conformance/ecosystem_cron_and_linq_extensions.zan"
+  },
+  "firebird_wire": {
+    "arc": true,
+    "out": "tests/conformance/firebird_wire.out",
+    "src": "tests/conformance/firebird_wire.zan"
+  },
+  "fuzzy_bm25": {
+    "arc": true,
+    "out": "tests/conformance/fuzzy_bm25.out",
+    "src": "tests/conformance/fuzzy_bm25.zan"
+  },
+  "generic_base_dao_orm": {
+    "arc": true,
+    "out": "tests/conformance/generic_base_dao_orm.out",
+    "src": "tests/conformance/generic_base_dao_orm.zan"
+  },
+  "generic_open_call_template": {
+    "arc": true,
+    "out": "tests/conformance/generic_open_call_template.out",
+    "src": "tests/conformance/generic_open_call_template.zan"
+  },
+  "model_query_async_params": {
+    "arc": true,
+    "out": "tests/conformance/model_query_async_params.out",
+    "src": "tests/conformance/model_query_async_params.zan"
+  },
+  "mysql_async_nonblocking": {
+    "arc": true,
+    "out": "tests/conformance/mysql_async_nonblocking.out",
+    "src": "tests/conformance/mysql_async_nonblocking.zan"
+  },
+  "mysql_auth_vectors": {
+    "arc": true,
+    "out": "tests/conformance/mysql_auth_vectors.out",
+    "src": "tests/conformance/mysql_auth_vectors.zan"
+  },
+  "mysql_packet_bounds": {
+    "arc": true,
+    "out": "tests/conformance/mysql_packet_bounds.out",
+    "src": "tests/conformance/mysql_packet_bounds.zan"
+  },
+  "mysql_stmt_binary": {
+    "arc": true,
+    "out": "tests/conformance/mysql_stmt_binary.out",
+    "src": "tests/conformance/mysql_stmt_binary.zan"
+  },
+  "mysql_tls": {
+    "arc": true,
+    "out": "tests/conformance/mysql_tls.out",
+    "src": "tests/conformance/mysql_tls.zan"
+  },
+  "odbc_buffers": {
+    "arc": true,
+    "out": "tests/conformance/odbc_buffers.out",
+    "src": "tests/conformance/odbc_buffers.zan"
+  },
+  "opt_wave23_rt_core": {
+    "arc": true,
+    "out": "tests/conformance/opt_wave23_rt_core.out",
+    "src": "tests/conformance/opt_wave23_rt_core.zan"
+  },
+  "opt_wave25_core": {
+    "arc": true,
+    "out": "tests/conformance/opt_wave25_core.out",
+    "src": "tests/conformance/opt_wave25_core.zan"
+  },
+  "opt_wave29_core": {
+    "arc": true,
+    "out": "tests/conformance/opt_wave29_core.out",
+    "src": "tests/conformance/opt_wave29_core.zan"
+  },
+  "opt_wave30_core": {
+    "arc": true,
+    "out": "tests/conformance/opt_wave30_core.out",
+    "src": "tests/conformance/opt_wave30_core.zan"
+  },
+  "opt_wave31_core": {
+    "arc": true,
+    "out": "tests/conformance/opt_wave31_core.out",
+    "src": "tests/conformance/opt_wave31_core.zan"
+  },
+  "orm_async_mutation_predicates": {
+    "arc": true,
+    "out": "tests/conformance/orm_async_mutation_predicates.out",
+    "src": "tests/conformance/orm_async_mutation_predicates.zan"
+  },
+  "orm_cross_dialect": {
+    "arc": true,
+    "out": "tests/conformance/orm_cross_dialect.out",
+    "src": "tests/conformance/orm_cross_dialect.zan"
+  },
+  "orm_dynamic": {
+    "arc": true,
+    "out": "tests/conformance/orm_dynamic.out",
+    "src": "tests/conformance/orm_dynamic.zan"
+  },
+  "orm_entity_attributes": {
+    "arc": true,
+    "out": "tests/conformance/orm_entity_attributes.out",
+    "src": "tests/conformance/orm_entity_attributes.zan"
+  },
+  "orm_execution_snapshot": {
+    "arc": true,
+    "out": "tests/conformance/orm_execution_snapshot.out",
+    "src": "tests/conformance/orm_execution_snapshot.zan"
+  },
+  "orm_executor_extensions": {
+    "arc": true,
+    "out": "tests/conformance/orm_executor_extensions.out",
+    "src": "tests/conformance/orm_executor_extensions.zan"
+  },
+  "orm_expr_tree": {
+    "arc": true,
+    "out": "tests/conformance/orm_expr_tree.out",
+    "src": "tests/conformance/orm_expr_tree.zan"
+  },
+  "orm_extended": {
+    "arc": true,
+    "out": "tests/conformance/orm_extended.out",
+    "src": "tests/conformance/orm_extended.zan"
+  },
+  "orm_group_aggregate": {
+    "arc": true,
+    "out": "tests/conformance/orm_group_aggregate.out",
+    "src": "tests/conformance/orm_group_aggregate.zan"
+  },
+  "orm_keyword_identifiers": {
+    "arc": true,
+    "out": "tests/conformance/orm_keyword_identifiers.out",
+    "src": "tests/conformance/orm_keyword_identifiers.zan"
+  },
+  "orm_metadata_concurrency": {
+    "arc": true,
+    "out": "tests/conformance/orm_metadata_concurrency.out",
+    "src": "tests/conformance/orm_metadata_concurrency.zan"
+  },
+  "orm_orderby_safe": {
+    "arc": true,
+    "out": "tests/conformance/orm_orderby_safe.out",
+    "src": "tests/conformance/orm_orderby_safe.zan"
+  },
+  "orm_pool": {
+    "arc": true,
+    "out": "tests/conformance/orm_pool.out",
+    "src": "tests/conformance/orm_pool.zan"
+  },
+  "orm_queries": {
+    "arc": true,
+    "out": "tests/conformance/orm_queries.out",
+    "src": "tests/conformance/orm_queries.zan"
+  },
+  "orm_repository_advanced": {
+    "arc": true,
+    "out": "tests/conformance/orm_repository_advanced.out",
+    "src": "tests/conformance/orm_repository_advanced.zan"
+  },
+  "orm_reverse_relation": {
+    "arc": true,
+    "out": "tests/conformance/orm_reverse_relation.out",
+    "src": "tests/conformance/orm_reverse_relation.zan"
+  },
+  "orm_runtime_table": {
+    "arc": true,
+    "out": "tests/conformance/orm_runtime_table.out",
+    "src": "tests/conformance/orm_runtime_table.zan"
+  },
+  "orm_savepoint": {
+    "arc": true,
+    "out": "tests/conformance/orm_savepoint.out",
+    "src": "tests/conformance/orm_savepoint.zan"
+  },
+  "orm_schema_ddl": {
+    "arc": true,
+    "out": "tests/conformance/orm_schema_ddl.out",
+    "src": "tests/conformance/orm_schema_ddl.zan"
+  },
+  "orm_seek_and_cache_async_suite": {
+    "arc": true,
+    "out": "tests/conformance/orm_seek_and_cache_async_suite.out",
+    "src": "tests/conformance/orm_seek_and_cache_async_suite.zan"
+  },
+  "orm_sync_all": {
+    "arc": true,
+    "out": "tests/conformance/orm_sync_all.out",
+    "src": "tests/conformance/orm_sync_all.zan"
+  },
+  "orm_table_accessor": {
+    "arc": true,
+    "out": "tests/conformance/orm_table_accessor.out",
+    "src": "tests/conformance/orm_table_accessor.zan"
+  },
+  "orm_table_accessor_inherit": {
+    "arc": true,
+    "out": "tests/conformance/orm_table_accessor_inherit.out",
+    "src": "tests/conformance/orm_table_accessor_inherit.zan"
+  },
+  "orm_transaction_scope": {
+    "arc": true,
+    "out": "tests/conformance/orm_transaction_scope.out",
+    "src": "tests/conformance/orm_transaction_scope.zan"
+  },
+  "orm_typed_query": {
+    "arc": true,
+    "out": "tests/conformance/orm_typed_query.out",
+    "src": "tests/conformance/orm_typed_query.zan"
+  },
+  "orm_upsert": {
+    "arc": true,
+    "out": "tests/conformance/orm_upsert.out",
+    "src": "tests/conformance/orm_upsert.zan"
+  },
+  "orm_zansql": {
+    "arc": true,
+    "out": "tests/conformance/orm_zansql.out",
+    "src": "tests/conformance/orm_zansql.zan"
+  },
+  "pg_conninfo_escape": {
+    "arc": true,
+    "out": "tests/conformance/pg_conninfo_escape.out",
+    "src": "tests/conformance/pg_conninfo_escape.zan"
+  },
+  "pg_params_syntax": {
+    "arc": true,
+    "out": "tests/conformance/pg_params_syntax.out",
+    "src": "tests/conformance/pg_params_syntax.zan"
+  },
+  "pool_async_reset": {
+    "arc": true,
+    "out": "tests/conformance/pool_async_reset.out",
+    "src": "tests/conformance/pool_async_reset.zan"
+  },
+  "pool_cleanup_failure": {
+    "arc": true,
+    "out": "tests/conformance/pool_cleanup_failure.out",
+    "src": "tests/conformance/pool_cleanup_failure.zan"
+  },
+  "pool_saturate": {
+    "arc": true,
+    "out": "tests/conformance/pool_saturate.out",
+    "src": "tests/conformance/pool_saturate.zan"
+  },
+  "pool_value_t": {
+    "arc": true,
+    "out": "tests/conformance/pool_value_t.out",
+    "src": "tests/conformance/pool_value_t.zan"
+  },
+  "publish_reflect_compact_members": {
+    "arc": true,
+    "flags": [
+      "--publish",
+      "--no-check-leaks",
+      "--no-arc-guard"
+    ],
+    "out": "tests/conformance/publish_reflect_compact_members.out",
+    "src": "tests/conformance/publish_reflect_compact_members.zan"
+  },
+  "redis_pool": {
+    "arc": true,
+    "out": "tests/conformance/redis_pool.out",
+    "src": "tests/conformance/redis_pool.zan"
+  },
+  "redis_protocol_bounds": {
+    "arc": true,
+    "out": "tests/conformance/redis_protocol_bounds.out",
+    "src": "tests/conformance/redis_protocol_bounds.zan"
+  },
+  "refl_name_fullname": {
+    "arc": true,
+    "out": "tests/conformance/refl_name_fullname.out",
+    "src": "tests/conformance/refl_name_fullname.zan"
+  },
+  "reflect_custom_attributes": {
+    "arc": true,
+    "out": "tests/conformance/reflect_custom_attributes.out",
+    "src": "tests/conformance/reflect_custom_attributes.zan"
+  },
+  "server_metrics_sql_aggregate": {
+    "arc": true,
+    "out": "tests/conformance/server_metrics_sql_aggregate.out",
+    "src": "tests/conformance/server_metrics_sql_aggregate.zan"
+  },
+  "sqlite_cipher": {
+    "arc": true,
+    "out": "tests/conformance/sqlite_cipher.out",
+    "src": "tests/conformance/sqlite_cipher.zan"
+  },
+  "sqlite_params": {
+    "arc": true,
+    "out": "tests/conformance/sqlite_params.out",
+    "src": "tests/conformance/sqlite_params.zan"
+  },
+  "sqlite_query_async_slices": {
+    "arc": true,
+    "out": "tests/conformance/sqlite_query_async_slices.out",
+    "src": "tests/conformance/sqlite_query_async_slices.zan"
+  },
+  "sqlite_reader_stream": {
+    "arc": true,
+    "out": "tests/conformance/sqlite_reader_stream.out",
+    "src": "tests/conformance/sqlite_reader_stream.zan"
+  },
+  "sqlserver_tds": {
+    "arc": true,
+    "out": "tests/conformance/sqlserver_tds.out",
+    "src": "tests/conformance/sqlserver_tds.zan"
+  },
+  "sqlserver_tls": {
+    "arc": true,
+    "out": "tests/conformance/sqlserver_tls.out",
+    "src": "tests/conformance/sqlserver_tls.zan"
+  },
+  "system_contract_v3": {
+    "arc": true,
+    "out": "tests/conformance/system_contract_v3.out",
+    "src": "tests/conformance/system_contract_v3.zan"
+  },
+  "tdengine_rest": {
+    "arc": true,
+    "out": "tests/conformance/tdengine_rest.out",
+    "src": "tests/conformance/tdengine_rest.zan"
+  },
+  "text_tokenizer_zh": {
+    "arc": true,
+    "out": "tests/conformance/text_tokenizer_zh.out",
+    "src": "tests/conformance/text_tokenizer_zh.zan"
+  },
+  "transaction_scope_failure": {
+    "arc": true,
+    "out": "tests/conformance/transaction_scope_failure.out",
+    "src": "tests/conformance/transaction_scope_failure.zan"
+  },
+  "xlsx_stream": {
+    "arc": true,
+    "out": "tests/conformance/xlsx_stream.out",
+    "src": "tests/conformance/xlsx_stream.zan"
+  },
+  "xlsx_write": {
+    "arc": true,
+    "out": "tests/conformance/xlsx_write.out",
+    "src": "tests/conformance/xlsx_write.zan"
+  },
+  "zandb_async_errors": {
+    "arc": true,
+    "out": "tests/conformance/zandb_async_errors.out",
+    "src": "tests/conformance/zandb_async_errors.zan"
+  },
+  "zandb_atomic": {
+    "arc": true,
+    "out": "tests/conformance/zandb_atomic.out",
+    "src": "tests/conformance/zandb_atomic.zan"
+  },
+  "zandb_automerge": {
+    "arc": true,
+    "out": "tests/conformance/zandb_automerge.out",
+    "src": "tests/conformance/zandb_automerge.zan"
+  },
+  "zandb_backup": {
+    "arc": true,
+    "out": "tests/conformance/zandb_backup.out",
+    "src": "tests/conformance/zandb_backup.zan"
+  },
+  "zandb_backup_persistence": {
+    "arc": true,
+    "out": "tests/conformance/zandb_backup_persistence.out",
+    "src": "tests/conformance/zandb_backup_persistence.zan"
+  },
+  "zandb_bloom": {
+    "arc": true,
+    "out": "tests/conformance/zandb_bloom.out",
+    "src": "tests/conformance/zandb_bloom.zan"
+  },
+  "zandb_bulkload": {
+    "arc": true,
+    "out": "tests/conformance/zandb_bulkload.out",
+    "src": "tests/conformance/zandb_bulkload.zan"
+  },
+  "zandb_cacheevict": {
+    "arc": true,
+    "out": "tests/conformance/zandb_cacheevict.out",
+    "src": "tests/conformance/zandb_cacheevict.zan"
+  },
+  "zandb_catalog_and_repo": {
+    "arc": true,
+    "out": "tests/conformance/zandb_catalog_and_repo.out",
+    "src": "tests/conformance/zandb_catalog_and_repo.zan"
+  },
+  "zandb_concurrent": {
+    "arc": true,
+    "out": "tests/conformance/zandb_concurrent.out",
+    "src": "tests/conformance/zandb_concurrent.zan"
+  },
+  "zandb_crash_fuzz": {
+    "arc": true,
+    "out": "tests/conformance/zandb_crash_fuzz.out",
+    "src": "tests/conformance/zandb_crash_fuzz.zan"
+  },
+  "zandb_docs": {
+    "arc": true,
+    "out": "tests/conformance/zandb_docs.out",
+    "src": "tests/conformance/zandb_docs.zan"
+  },
+  "zandb_encrypted": {
+    "arc": true,
+    "out": "tests/conformance/zandb_encrypted.out",
+    "src": "tests/conformance/zandb_encrypted.zan"
+  },
+  "zandb_f32tag": {
+    "arc": true,
+    "out": "tests/conformance/zandb_f32tag.out",
+    "src": "tests/conformance/zandb_f32tag.zan"
+  },
+  "zandb_fuzz": {
+    "arc": true,
+    "out": "tests/conformance/zandb_fuzz.out",
+    "src": "tests/conformance/zandb_fuzz.zan"
+  },
+  "zandb_idxrange": {
+    "arc": true,
+    "out": "tests/conformance/zandb_idxrange.out",
+    "src": "tests/conformance/zandb_idxrange.zan"
+  },
+  "zandb_integrity": {
+    "arc": true,
+    "out": "tests/conformance/zandb_integrity.out",
+    "src": "tests/conformance/zandb_integrity.zan"
+  },
+  "zandb_kernel": {
+    "arc": true,
+    "out": "tests/conformance/zandb_kernel.out",
+    "src": "tests/conformance/zandb_kernel.zan"
+  },
+  "zandb_lock": {
+    "arc": true,
+    "out": "tests/conformance/zandb_lock.out",
+    "src": "tests/conformance/zandb_lock.zan"
+  },
+  "zandb_merge_tomb": {
+    "arc": true,
+    "out": "tests/conformance/zandb_merge_tomb.out",
+    "src": "tests/conformance/zandb_merge_tomb.zan"
+  },
+  "zandb_mergeincr": {
+    "arc": true,
+    "out": "tests/conformance/zandb_mergeincr.out",
+    "src": "tests/conformance/zandb_mergeincr.zan"
+  },
+  "zandb_ops_stats_jsonl": {
+    "arc": true,
+    "out": "tests/conformance/zandb_ops_stats_jsonl.out",
+    "src": "tests/conformance/zandb_ops_stats_jsonl.zan"
+  },
+  "zandb_orm": {
+    "arc": true,
+    "out": "tests/conformance/zandb_orm.out",
+    "src": "tests/conformance/zandb_orm.zan"
+  },
+  "zandb_p0": {
+    "arc": true,
+    "out": "tests/conformance/zandb_p0.out",
+    "src": "tests/conformance/zandb_p0.zan"
+  },
+  "zandb_p3": {
+    "arc": true,
+    "out": "tests/conformance/zandb_p3.out",
+    "src": "tests/conformance/zandb_p3.zan"
+  },
+  "zandb_p4": {
+    "arc": true,
+    "out": "tests/conformance/zandb_p4.out",
+    "src": "tests/conformance/zandb_p4.zan"
+  },
+  "zandb_proj": {
+    "arc": true,
+    "out": "tests/conformance/zandb_proj.out",
+    "src": "tests/conformance/zandb_proj.zan"
+  },
+  "zandb_ptrdecode": {
+    "arc": true,
+    "out": "tests/conformance/zandb_ptrdecode.out",
+    "src": "tests/conformance/zandb_ptrdecode.zan"
+  },
+  "zandb_quantize": {
+    "arc": true,
+    "out": "tests/conformance/zandb_quantize.out",
+    "src": "tests/conformance/zandb_quantize.zan"
+  },
+  "zandb_query_and_vecfilter": {
+    "arc": true,
+    "out": "tests/conformance/zandb_query_and_vecfilter.out",
+    "src": "tests/conformance/zandb_query_and_vecfilter.zan"
+  },
+  "zandb_query_opt": {
+    "arc": true,
+    "out": "tests/conformance/zandb_query_opt.out",
+    "src": "tests/conformance/zandb_query_opt.zan"
+  },
+  "zandb_readonly": {
+    "arc": true,
+    "out": "tests/conformance/zandb_readonly.out",
+    "src": "tests/conformance/zandb_readonly.zan"
+  },
+  "zandb_recordtable": {
+    "arc": true,
+    "out": "tests/conformance/zandb_recordtable.out",
+    "src": "tests/conformance/zandb_recordtable.zan"
+  },
+  "zandb_recordtable_evolution": {
+    "arc": true,
+    "out": "tests/conformance/zandb_recordtable_evolution.out",
+    "src": "tests/conformance/zandb_recordtable_evolution.zan"
+  },
+  "zandb_recordtable_io_failures": {
+    "arc": true,
+    "out": "tests/conformance/zandb_recordtable_io_failures.out",
+    "src": "tests/conformance/zandb_recordtable_io_failures.zan"
+  },
+  "zandb_recordtable_recovery": {
+    "arc": true,
+    "out": "tests/conformance/zandb_recordtable_recovery.out",
+    "src": "tests/conformance/zandb_recordtable_recovery.zan"
+  },
+  "zandb_rescore": {
+    "arc": true,
+    "out": "tests/conformance/zandb_rescore.out",
+    "src": "tests/conformance/zandb_rescore.zan"
+  },
+  "zandb_scan": {
+    "arc": true,
+    "out": "tests/conformance/zandb_scan.out",
+    "src": "tests/conformance/zandb_scan.zan"
+  },
+  "zandb_search": {
+    "arc": true,
+    "out": "tests/conformance/zandb_search.out",
+    "src": "tests/conformance/zandb_search.zan"
+  },
+  "zandb_segment": {
+    "arc": true,
+    "out": "tests/conformance/zandb_segment.out",
+    "src": "tests/conformance/zandb_segment.zan"
+  },
+  "zandb_server_engines": {
+    "arc": true,
+    "out": "tests/conformance/zandb_server_engines.out",
+    "src": "tests/conformance/zandb_server_engines.zan"
+  },
+  "zandb_service": {
+    "arc": true,
+    "out": "tests/conformance/zandb_service.out",
+    "src": "tests/conformance/zandb_service.zan"
+  },
+  "zandb_sorted_index_and_vectable": {
+    "arc": true,
+    "out": "tests/conformance/zandb_sorted_index_and_vectable.out",
+    "src": "tests/conformance/zandb_sorted_index_and_vectable.zan"
+  },
+  "zandb_store": {
+    "arc": true,
+    "out": "tests/conformance/zandb_store.out",
+    "src": "tests/conformance/zandb_store.zan"
+  },
+  "zandb_store_flush": {
+    "arc": true,
+    "out": "tests/conformance/zandb_store_flush.out",
+    "src": "tests/conformance/zandb_store_flush.zan"
+  },
+  "zandb_typed": {
+    "arc": true,
+    "out": "tests/conformance/zandb_typed.out",
+    "src": "tests/conformance/zandb_typed.zan"
+  },
+  "zandb_vecbin": {
+    "arc": true,
+    "out": "tests/conformance/zandb_vecbin.out",
+    "src": "tests/conformance/zandb_vecbin.zan"
+  },
+  "zandb_veckbulk": {
+    "arc": true,
+    "out": "tests/conformance/zandb_veckbulk.out",
+    "src": "tests/conformance/zandb_veckbulk.zan"
+  },
+  "zandb_vectable": {
+    "arc": true,
+    "out": "tests/conformance/zandb_vectable.out",
+    "src": "tests/conformance/zandb_vectable.zan"
+  },
+  "zandb_vector": {
+    "arc": true,
+    "out": "tests/conformance/zandb_vector.out",
+    "src": "tests/conformance/zandb_vector.zan"
+  },
+  "zandb_wal_directory": {
+    "arc": true,
+    "out": "tests/conformance/zandb_wal_directory.out",
+    "src": "tests/conformance/zandb_wal_directory.zan"
+  }
+}
