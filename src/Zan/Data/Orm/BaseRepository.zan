@@ -472,7 +472,7 @@ public class BaseRepository<T> {
             aff = this.UpdateRows(tx, rows);
             tx.Commit();
         } catch (Exception) {
-            try { tx.Dispose(); } catch (Exception) { }
+            try { tx.Dispose(); } catch (Exception) { /* best-effort: preserve original error over resource close/dispose failure */ }
             throw;
         }
         tx.Dispose();
@@ -492,14 +492,14 @@ public class BaseRepository<T> {
                 aff = await this.UpdateRowsAsync(tx, rows);
             } catch (Exception) {
                 // 协程驱动的同步回滚可能不可用。清理失败不能覆盖写入异常。
-                try { await tx.RollbackAsync(); } catch (Exception) { }
+                try { await tx.RollbackAsync(); } catch (Exception) { /* best-effort: preserve original error over rollback failure */ }
                 throw;
             }
             if (!await tx.CommitAsync()) {
                 throw DbException.Of("UpdateBatchAsync: commit failed");
             }
         } catch (Exception) {
-            try { tx.Dispose(); } catch (Exception) { }
+            try { tx.Dispose(); } catch (Exception) { /* best-effort: preserve original error over resource close/dispose failure */ }
             throw;
         }
         tx.Dispose();

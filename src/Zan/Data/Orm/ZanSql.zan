@@ -70,13 +70,13 @@ public class ZanSql : IZanSql {
             uow.Commit();
             committed = true;
         } catch (Exception) {
-            try { uow.Rollback(); } catch (Exception) { }
+            try { uow.Rollback(); } catch (Exception) { /* best-effort: preserve original error over rollback failure */ }
             throw;
         } finally {
             if (committed) { uow.Dispose(); }
             else {
                 // 保留启动、回调或提交的原始错误。
-                try { uow.Dispose(); } catch (Exception) { }
+                try { uow.Dispose(); } catch (Exception) { /* best-effort: preserve original error over resource close/dispose failure */ }
             }
         }
     }

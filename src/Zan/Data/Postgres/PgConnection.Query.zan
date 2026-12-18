@@ -395,7 +395,7 @@ public partial class PgConnection : IDbConnection {
             try {
                 if (wasConnected && st != null) {
                     this.syncTls = st;
-                    try { this.sendMessageSync(88, this.bb, 0); } catch (Exception _ex) { }
+                    try { this.sendMessageSync(88, this.bb, 0); } catch (Exception _ex) { /* best-effort: ignore non-fatal transport send/flush failure */ }
                     this.syncTls = null;
                 } else if (wasConnected && t == null) {
                     byte[] bye = new byte[6];

@@ -88,7 +88,7 @@ public class PoolCore<T> {
 
     // 健康检查或错误回调已抛错，关闭异常不能覆盖首个异常。
     private void CloseAfterFailure(T c, Action<T> close) {
-        try { close(c); } catch { }
+        try { close(c); } catch { /* best-effort: preserve original error over resource close/dispose failure */ }
     }
 
     public T TryAcquireIdle(Predicate<T> connected, Action<T> close) {
