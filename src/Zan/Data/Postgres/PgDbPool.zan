@@ -31,7 +31,7 @@ public class PgDbPool : DbPool {
             PgConnection pc = (PgConnection)c;
             if (pc.inTxn) {
                 if (pc.HasAsyncTls()) {
-                    Task.Spawn(this.RollbackAndReturnAsync(pc));
+                    this.core.TrackCleanup(Task.Spawn(this.RollbackAndReturnAsync(pc)));
                     return;
                 }
                 bool failed = false;

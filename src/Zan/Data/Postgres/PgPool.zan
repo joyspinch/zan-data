@@ -76,7 +76,7 @@ public class PgPool : IDisposable {
         }
         if (c.inTxn) {
             if (c.HasAsyncTls()) {
-                Task.Spawn(this.RollbackAndReturnAsync(c));
+                this.core.TrackCleanup(Task.Spawn(this.RollbackAndReturnAsync(c)));
                 return;
             }
             bool failed = false;

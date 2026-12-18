@@ -15,6 +15,7 @@ public class PoolCore<T> {
     int skipped;
     int retryEvery;
     object syncLock;
+    long lastCleanupTask;
 
     public PoolCore(int maxSize) {
         if (maxSize < 1) { maxSize = 1; }
@@ -29,6 +30,11 @@ public class PoolCore<T> {
         this.skipped = 0;
         this.retryEvery = 64;
         this.syncLock = new object();
+        this.lastCleanupTask = 0;
+    }
+
+    internal void TrackCleanup(long taskHandle) {
+        lock (this.syncLock) { this.lastCleanupTask = taskHandle; }
     }
 
     // 回调按次传入而非长期持有，避免实例打开器与连接池形成 ARC 环。

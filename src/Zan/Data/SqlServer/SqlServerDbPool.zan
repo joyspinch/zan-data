@@ -15,7 +15,7 @@ public class SqlServerDbPool : DbPool {
         if (c is SqlServerConnection) {
             SqlServerConnection sc = (SqlServerConnection)c;
             if (sc.inTxn) {
-                Task.Spawn(this.Cleanup(sc));
+                this.core.TrackCleanup(Task.Spawn(this.Cleanup(sc)));
                 return;
             }
         }

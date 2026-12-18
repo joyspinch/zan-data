@@ -68,7 +68,7 @@ public class SqlServerPool : IDisposable {
     public void Release(SqlServerConnection c) {
         if (c == null || !this.core.RemoveBorrowed(c)) { return; }
         if (c.inTxn && !this.core.IsClosed() && c.IsConnected()) {
-            Task.Spawn(this.Cleanup(c));
+            this.core.TrackCleanup(Task.Spawn(this.Cleanup(c)));
             return;
         }
         this.ReturnToPool(c);

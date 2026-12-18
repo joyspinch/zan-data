@@ -15,7 +15,7 @@ public class MySqlDbPool : DbPool {
         if (c is MySqlConnection) {
             MySqlConnection mc = (MySqlConnection)c;
             if (mc.inTxn) {
-                Task.Spawn(this.Cleanup(mc));
+                this.core.TrackCleanup(Task.Spawn(this.Cleanup(mc)));
                 return;
             }
         }
