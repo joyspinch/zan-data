@@ -1009,6 +1009,7 @@ public class SelectQuery<T> {
         for (int i = 0; i < count && window.NeedsRow(); i = i + 1) {
             DbRow row = rows.RowAt(i);
             object obj = ti.CreateInstance();
+            if (row == null || obj == null) { continue; }
             for (int j = 0; j < colN; j = j + 1) {
                 int cidx = colIdxs[j];
                 if (cidx < 0) { continue; }

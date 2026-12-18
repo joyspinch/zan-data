@@ -905,6 +905,7 @@ public partial class PgConnection : IDbConnection {
                     authMessage.Length);
                 byte[] serverSig = Hmac.Sha256(serverKey, 32, authBytes2,
                     authMessage.Length);
+                if (serverSig == null) { this.lastError = "SCRAM HMAC failed"; return false; }
                 string expect = "v=" + Base64.Encode(serverSig.ToStr(0, 32), 32);
                 if (verifier != expect) {
                     this.lastError = "SCRAM server signature mismatch";
@@ -1065,6 +1066,7 @@ public partial class PgConnection : IDbConnection {
                     authMessage.Length);
                 byte[] serverSig = Hmac.Sha256(serverKey, 32, authBytes2,
                     authMessage.Length);
+                if (serverSig == null) { this.lastError = "SCRAM HMAC failed"; return false; }
                 string expect = "v=" + Base64.Encode(serverSig.ToStr(0, 32), 32);
                 if (verifier != expect) {
                     this.lastError = "SCRAM server signature mismatch";

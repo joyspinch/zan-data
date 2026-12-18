@@ -125,7 +125,7 @@ public class Bm25Index {
         }
         while (heap.Count > 0) {
             Bm25Candidate worst = HeapPop(heap);
-            result.Add(new Bm25Hit(worst.id, worst.score));
+            if (worst != null) { result.Add(new Bm25Hit(worst.id, worst.score)); }
         }
         result.Reverse();
         return result;
