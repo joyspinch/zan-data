@@ -55,9 +55,9 @@ On Android, use a separate `--driver-dir` for each ABI. The link input is
 `libsqlite3.so`. When the provider has a different ELF SONAME, keep a link
 alias at that path and list the actual SONAME file in `sqlite3.bundle` for
 APK packaging. For example, SQLitePCLRaw's Android SQLCipher builds use
-`libe_sqlcipher.so`. The [Android audit](../../tests/driver_platform/audit.py)
+`libe_sqlcipher.so`. The `Android audit` (`github:joyspinch/zan-lang`: `tests/driver_platform/audit.py`)
 stages these files from a locally supplied AAR or NuGet package. See the
-[device checks](../../docs/DRIVER_PLATFORM_AUDIT.md) for commands.
+`device checks` (`github:joyspinch/zan-lang`: `docs/DRIVER_PLATFORM_AUDIT.md`) for commands.
 
 `ZanStore` and `ZanDatabase` implement native AES-256-GCM file encryption.
 See [ZanDb encryption and backups](src/Zan/Data/ZanDb/README.md#文件加密与备份)
