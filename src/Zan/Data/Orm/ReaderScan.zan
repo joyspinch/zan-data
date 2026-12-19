@@ -46,48 +46,55 @@ internal class ReaderScan<T> {
         }
     }
 
+    public Exception Error;
+
     public bool Consume(IDataReader r) {
-        if (this.colIdxs == null) { this.Initialize(r); }
-        object obj = this.ti.CreateInstance();
-        for (int i = 0; i < this.colN; i = i + 1) {
-            int cidx = this.colIdxs[i];
-            if (cidx < 0) { continue; }
-            int fidx = this.fidxs[i];
-            int k = this.kinds[i];
-            if (fidx >= 0) {
-                if (k == 3) {
-                    if (r.IsDBNull(cidx)) { obj.SetFieldObjectAt(fidx, null); }
-                    else { obj.SetFieldStringAt(fidx, r.GetString(cidx)); }
-                } else if (k == 1) {
-                    obj.SetFieldDoubleAt(fidx, r.GetDouble(cidx));
-                } else if (k == 2) {
-                    obj.SetFieldBoolAt(fidx, r.GetBoolean(cidx));
-                } else if (k == 4) {
-                    obj.SetFieldLongAt(fidx, r.GetInt64(cidx));
+        try {
+            if (this.colIdxs == null) { this.Initialize(r); }
+            object obj = this.ti.CreateInstance();
+            for (int i = 0; i < this.colN; i = i + 1) {
+                int cidx = this.colIdxs[i];
+                if (cidx < 0) { continue; }
+                int fidx = this.fidxs[i];
+                int k = this.kinds[i];
+                if (fidx >= 0) {
+                    if (k == 3) {
+                        if (r.IsDBNull(cidx)) { obj.SetFieldObjectAt(fidx, null); }
+                        else { obj.SetFieldStringAt(fidx, r.GetString(cidx)); }
+                    } else if (k == 1) {
+                        obj.SetFieldDoubleAt(fidx, r.GetDouble(cidx));
+                    } else if (k == 2) {
+                        obj.SetFieldBoolAt(fidx, r.GetBoolean(cidx));
+                    } else if (k == 4) {
+                        obj.SetFieldLongAt(fidx, r.GetInt64(cidx));
+                    } else {
+                        obj.SetFieldIntAt(fidx, r.GetInt32(cidx));
+                    }
                 } else {
-                    obj.SetFieldIntAt(fidx, r.GetInt32(cidx));
-                }
-            } else {
-                string fn = this.fnames[i];
-                if (k == 3) {
-                    if (r.IsDBNull(cidx)) { obj.SetFieldObject(fn, null); }
-                    else { obj.SetFieldString(fn, r.GetString(cidx)); }
-                } else if (k == 1) {
-                    obj.SetFieldDouble(fn, r.GetDouble(cidx));
-                } else if (k == 2) {
-                    obj.SetFieldBool(fn, r.GetBoolean(cidx));
-                } else if (k == 4) {
-                    obj.SetFieldLong(fn, r.GetInt64(cidx));
-                } else {
-                    obj.SetFieldInt(fn, r.GetInt32(cidx));
+                    string fn = this.fnames[i];
+                    if (k == 3) {
+                        if (r.IsDBNull(cidx)) { obj.SetFieldObject(fn, null); }
+                        else { obj.SetFieldString(fn, r.GetString(cidx)); }
+                    } else if (k == 1) {
+                        obj.SetFieldDouble(fn, r.GetDouble(cidx));
+                    } else if (k == 2) {
+                        obj.SetFieldBool(fn, r.GetBoolean(cidx));
+                    } else if (k == 4) {
+                        obj.SetFieldLong(fn, r.GetInt64(cidx));
+                    } else {
+                        obj.SetFieldInt(fn, r.GetInt32(cidx));
+                    }
                 }
             }
+            T item = (T)obj;
+            if (this.hasPred && !this.query.MatchPredicates(item)) { return true; }
+            if ((this.window.Groups == null || this.query.groupByStringFn == null)
+                && this.query.havingPredicate != null && !this.query.havingPredicate(item)) { return true; }
+            this.window.Accept(item);
+            return this.window.NeedsRow();
+        } catch (Exception ex) {
+            this.Error = ex;
+            return false;
         }
-        T item = (T)obj;
-        if (this.hasPred && !this.query.MatchPredicates(item)) { return true; }
-        if ((this.window.Groups == null || this.query.groupByStringFn == null)
-            && this.query.havingPredicate != null && !this.query.havingPredicate(item)) { return true; }
-        this.window.Accept(item);
-        return this.window.NeedsRow();
     }
 }

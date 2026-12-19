@@ -1,5 +1,5 @@
 namespace Zan.Data.Orm;
 
 public class MetaCache<T> {
-    public static Meta Meta = Meta.BuildFor<T>();
+    public static Meta Meta = null;
 }

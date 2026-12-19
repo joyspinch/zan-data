@@ -978,6 +978,7 @@ public class SelectQuery<T> {
         if (select.db is IAsyncRowSource) {
             ReaderScan<T> scan = new ReaderScan<T>(this, window);
             await select.ScanAsync((IAsyncRowSource)select.db, scan.Consume);
+            if (scan.Error != null) { throw scan.Error; }
             return;
         }
         DbResult rows = await select.RowsAsync();
