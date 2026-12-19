@@ -3,8 +3,18 @@ using System.IO;
 namespace Zan.Data.ZanDb;
 
 public class SegCursor {
-    [DllImport("crt", EntryPoint = "memcmp")]
-    public static extern int MemCmp(nint a, string b, long n);
+    public static int MemCmp(nint a, string b, long n) {
+        if (n <= 0) { return 0; }
+        if (a == 0 || b == null) { return -1; }
+        int len = (int)n;
+        if (len > b.Length) { len = b.Length; }
+        Span<byte> sp = new Span<byte>(a, len);
+        for (int i = 0; i < len; i = i + 1) {
+            int diff = (sp[i] & 255) - (b[i] & 255);
+            if (diff != 0) { return diff; }
+        }
+        return 0;
+    }
 
     public SegmentFile seg;
     public ByteBuffer buf;

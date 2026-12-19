@@ -247,11 +247,29 @@ public partial class Collection {
     // 记录格式见 EncodeDoc：'B' + VarInt(字段数) + (VarInt(字典id) + 值)*。
     // 刀13：全二进制安全原生 Tape，免除 UnescapeRecord 往返。
 
-    [DllImport("crt", EntryPoint = "memchr")]
-    public static extern nint StrMemChr(string p, int c, long n);
+    public static nint StrMemChr(string p, int c, long n) {
+        if (p == null || n <= 0) { return 0; }
+        int target = c & 255;
+        int len = (int)n;
+        if (len > p.Length) { len = p.Length; }
+        for (int i = 0; i < len; i = i + 1) {
+            if ((p[i] & 255) == target) { return (nint)1; }
+        }
+        return 0;
+    }
 
-    [DllImport("crt", EntryPoint = "memcmp")]
-    public static extern int MemCmpRaw(nint a, string b, long n);
+    public static int MemCmpRaw(nint a, string b, long n) {
+        if (n <= 0) { return 0; }
+        if (a == 0 || b == null) { return -1; }
+        int len = (int)n;
+        if (len > b.Length) { len = b.Length; }
+        Span<byte> sp = new Span<byte>(a, len);
+        for (int i = 0; i < len; i = i + 1) {
+            int diff = (sp[i] & 255) - (b[i] & 255);
+            if (diff != 0) { return diff; }
+        }
+        return 0;
+    }
 
     // 与 ByteBuffer.WriteVarInt 同格式的变长整数读取（显式位置传递，带边界与移位上限防护）。
     public static long RecVarInt(string s, int p, out int np) {

@@ -34,12 +34,16 @@ public partial class Collection {
     // 批量索引构建中每个事务索引的文档数。
     public static int INDEX_BATCH = 500;
 
-    // 记录会转义以剔除 0x00（参见 EncodeDoc）；转义
-    // 字节为 0xFF，几乎从不出现，因此读取路径用 memchr——
-    // C 中的一次向量化扫描——判断是否确实需要反转义，而不是
-    // 将每条记录逐字节复制到第二个缓冲区。
-    [DllImport("crt", EntryPoint = "memchr")]
-    public static extern nint MemChr(nint p, int c, long n);
+    public static nint MemChr(nint p, int c, long n) {
+        if (p == 0 || n <= 0) { return 0; }
+        int target = c & 255;
+        int len = (int)n;
+        Span<byte> sp = new Span<byte>(p, len);
+        for (int i = 0; i < len; i = i + 1) {
+            if ((sp[i] & 255) == target) { return p + (nint)i; }
+        }
+        return 0;
+    }
 
     // 仅初始化空字段；真正的构造走 <see cref="Attach"/>。
     public Collection() {
