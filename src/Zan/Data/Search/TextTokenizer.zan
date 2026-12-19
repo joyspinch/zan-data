@@ -225,8 +225,7 @@ public class TextTokenizer {
         }
         int total = (int)totalL;
         byte[] srcBuf = new byte[total];
-        nint sp = (nint)srcBuf;
-        NativeMemory.Copy(sp, (nint)header, header.Length);
+        Buffer.CopyString(header, 0, srcBuf, 0, header.Length);
         int p = header.Length;
         for (int i = 0; i < n; i = i + 1) {
             string word = sorted[i];
@@ -234,17 +233,16 @@ public class TextTokenizer {
             p = TextTokenizer.WriteIntDec(srcBuf, p, wl);
             srcBuf[p] = (byte)58; p = p + 1;
             if (wl > 0) {
-                NativeMemory.Copy(sp + (nint)p, (nint)word, wl);
+                Buffer.CopyString(word, 0, srcBuf, p, wl);
                 p = p + wl;
             }
             srcBuf[p] = (byte)10; p = p + 1;
         }
-        string source = NativeMemory.GetString(sp, 0, total);
+        string source = Buffer.GetString(srcBuf, 0, total);
         byte[] digest = new byte[20];
         Encoding.Sha1(source, source.Length, digest);
         byte[] hexBuf = new byte[48];
-        nint hp = (nint)hexBuf;
-        NativeMemory.Copy(hp, (nint)"text-v1:", 8);
+        Buffer.CopyString("text-v1:", 0, hexBuf, 0, 8);
         int ho = 8;
         for (int i = 0; i < 20; i = i + 1) {
             int bv = digest[i] & 255;
@@ -254,7 +252,7 @@ public class TextTokenizer {
             hexBuf[ho + 1] = (byte)(lo < 10 ? 48 + lo : 87 + lo);
             ho = ho + 2;
         }
-        fingerprint = NativeMemory.GetString(hp, 0, 48);
+        fingerprint = Buffer.GetString(hexBuf, 0, 48);
         return fingerprint;
     }
 
@@ -732,19 +730,16 @@ public class TextTokenizer {
 
         int cap = n + 16;
         byte[] outBuf = new byte[cap];
-        nint op = (nint)outBuf;
-        nint tp = (nint)text;
         if (cursor > 0) {
-            NativeMemory.Copy(op, tp, cursor);
+            Buffer.CopyString(text, 0, outBuf, 0, cursor);
         }
         int w = cursor;
         while (cursor < n) {
             if (w + 4 > cap) {
                 int newCap = cap * 2;
                 byte[] grown = new byte[newCap];
-                NativeMemory.Copy((nint)grown, op, w);
+                Buffer.BlockCopy(outBuf, 0, grown, 0, w);
                 outBuf = grown;
-                op = (nint)outBuf;
                 cap = newCap;
             }
             int b = text[cursor] & 255;
@@ -790,7 +785,7 @@ public class TextTokenizer {
             }
             cursor = cursor + used;
         }
-        return NativeMemory.GetString(op, 0, w);
+        return Buffer.GetString(outBuf, 0, w);
     }
 
     public bool AcceptWord(string word) {
@@ -867,12 +862,11 @@ public class TextTokenizer {
         if (data == null || data.Length == 0) { return 0; }
         int accepted = 0;
         int n = data.Length;
-        nint dp = (nint)data;
         int start = 0;
         if (n >= 3 && (data[0] & 255) == 239 && (data[1] & 255) == 187
                 && (data[2] & 255) == 191) { start = 3; }
         while (start < n) {
-            int end = NativeMemory.Find(dp, start, 10, n - start);
+            int end = Buffer.IndexOf(data, start, n - start, (byte)10);
             if (end < 0) { end = n; }
             int first = start;
             while (first < end) {

@@ -144,9 +144,12 @@ public class Update {
             openCh = 91;
             closeCh = 93;
         }
-        nint ip = (nint)ident;
-        if (NativeMemory.IndexOfAny(ip, len, 46, (byte)closeCh) < 0
-            && (ident[0] & 255) != openCh) {
+        bool simple = (ident[0] & 255) != openCh;
+        for (int i = 0; simple && i < len; i = i + 1) {
+            int ch = ident[i] & 255;
+            if (ch == 46 || ch == closeCh) { simple = false; }
+        }
+        if (simple) {
             if (openCh == 34) { sb.Append("\""); sb.Append(ident); sb.Append("\""); }
             else if (openCh == 96) { sb.Append("`"); sb.Append(ident); sb.Append("`"); }
             else { sb.Append("["); sb.Append(ident); sb.Append("]"); }
@@ -605,19 +608,18 @@ public class Update {
         string wStr = this.whereBuf.ToString();
         int total = 7 + qtbl.Length + 5 + sStr.Length + 7 + wStr.Length;
         byte[] buf = new byte[total];
-        nint bp = (nint)buf;
-        NativeMemory.PutString(bp, 0, "UPDATE ", 7);
+        Buffer.CopyString("UPDATE ", 0, buf, 0, 7);
         int pos = 7;
-        NativeMemory.PutString(bp, pos, qtbl, qtbl.Length);
+        Buffer.CopyString(qtbl, 0, buf, pos, qtbl.Length);
         pos = pos + qtbl.Length;
-        NativeMemory.PutString(bp, pos, " SET ", 5);
+        Buffer.CopyString(" SET ", 0, buf, pos, 5);
         pos = pos + 5;
-        NativeMemory.PutString(bp, pos, sStr, sStr.Length);
+        Buffer.CopyString(sStr, 0, buf, pos, sStr.Length);
         pos = pos + sStr.Length;
-        NativeMemory.PutString(bp, pos, " WHERE ", 7);
+        Buffer.CopyString(" WHERE ", 0, buf, pos, 7);
         pos = pos + 7;
-        NativeMemory.PutString(bp, pos, wStr, wStr.Length);
-        return NativeMemory.GetString(bp, 0, total);
+        Buffer.CopyString(wStr, 0, buf, pos, wStr.Length);
+        return Buffer.GetString(buf, 0, total);
     }
 
     private IDbExecutor RequireDb() {

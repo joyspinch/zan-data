@@ -168,14 +168,14 @@ public class VectorIndex {
             int[] nL0C = new int[cap];
             int[] nL0S = new int[cap * this.l0Cap];
             int old = this.nodeIds.Length;
-            NativeMemory.Copy((nint)nIds, (nint)this.nodeIds, old * 4);
-            NativeMemory.Copy((nint)nAct, (nint)this.nodeActive, old);
-            NativeMemory.Copy((nint)nInv, (nint)this.nodeInvNorms, old * 8);
-            NativeMemory.Copy((nint)nSc, (nint)this.nodeQuantScales, old * 8);
-            NativeMemory.Copy((nint)nOff, (nint)this.nodeQuantOffsets, old * 8);
-            NativeMemory.Copy((nint)nSum, (nint)this.nodeQuantCodeSums, old * 8);
-            NativeMemory.Copy((nint)nL0C, (nint)this.l0Counts, old * 4);
-            NativeMemory.Copy((nint)nL0S, (nint)this.l0Slots, old * this.l0Cap * 4);
+            Array.Copy(this.nodeIds, 0, nIds, 0, old);
+            Array.Copy(this.nodeActive, 0, nAct, 0, old);
+            Array.Copy(this.nodeInvNorms, 0, nInv, 0, old);
+            Array.Copy(this.nodeQuantScales, 0, nSc, 0, old);
+            Array.Copy(this.nodeQuantOffsets, 0, nOff, 0, old);
+            Array.Copy(this.nodeQuantCodeSums, 0, nSum, 0, old);
+            Array.Copy(this.l0Counts, 0, nL0C, 0, old);
+            Array.Copy(this.l0Slots, 0, nL0S, 0, old * this.l0Cap);
             this.nodeIds = nIds;
             this.nodeActive = nAct;
             this.nodeInvNorms = nInv;
@@ -201,7 +201,8 @@ public class VectorIndex {
         }
         int row = this.chunkShift >= 0 ? (slot & this.chunkMask) : (slot % this.chunkRows);
         int dims = this.options.dimensions;
-        NativeMemory.Copy(this.chunkPtrs[chunk] + (nint)(row * dims * 4), (nint)vector, dims * 4);
+        VectorChunk owner = this.chunks[chunk];
+        Array.Copy(vector, 0, owner.values, row * dims, dims);
     }
 
     // 槽位量化码存储就位：与 CopyIntoSlot 相同的块增长规则。
@@ -329,7 +330,7 @@ public class VectorIndex {
         VectorChunk owner = this.chunks[slot / this.chunkRows];
         int offset = (slot % this.chunkRows) * this.options.dimensions;
         float[] vector = new float[this.options.dimensions];
-        NativeMemory.Copy((nint)vector, (nint)owner.values + offset * 4, vector.Length * 4);
+        Array.Copy(owner.values, offset, vector, 0, vector.Length);
         return vector;
     }
 
@@ -843,7 +844,7 @@ public class VectorIndex {
     public VectorWorkspace QueryWorkspace(float[] query) {
         this.ValidateDimensions(query);
         float[] owned = new float[this.options.dimensions];
-        NativeMemory.Copy((nint)owned, (nint)query, owned.Length * 4);
+        Array.Copy(query, 0, owned, 0, owned.Length);
         double inverseNorm = this.ValidateCoordinates(owned, 0);
         VectorWorkspace work = new VectorWorkspace(owned, 0, inverseNorm, this.nodes.Count);
         if (this.options.quantize) {
@@ -1296,8 +1297,7 @@ public class VectorIndex {
                     // 码全零、scale/offset 失效——零向量过不了余弦范数
                     // 校验，必须跳过校验（搜索不会把它当结果返回）。
                     if (this.importScratch == null) { this.importScratch = new float[this.options.dimensions]; }
-                    NativeMemory.Copy((nint)this.importScratch, b.Raw() + b.ReadPos(), bytes);
-                    b.SeekRead(b.ReadPos() + bytes);
+                    for (int vi = 0; vi < this.options.dimensions; vi = vi + 1) { this.importScratch[vi] = b.ReadF32(); }
                     double scale = 0;
                     double shift = 0;
                     long codeSum = 0L;
@@ -1315,8 +1315,7 @@ public class VectorIndex {
                     this.EnsureSlotStorage(slot);
                     VectorChunk owner = this.chunks[slot / this.chunkRows];
                     int offset = (slot % this.chunkRows) * this.options.dimensions;
-                    NativeMemory.Copy((nint)owner.values + offset * 4, b.Raw() + b.ReadPos(), bytes);
-                    b.SeekRead(b.ReadPos() + bytes);
+                    for (int vi = 0; vi < this.options.dimensions; vi = vi + 1) { owner.values[offset + vi] = b.ReadF32(); }
                     double inverseNorm = this.ValidateCoordinates(owner.values, offset);
                     node = new VectorNode((int)id, level, this.options.m, inverseNorm);
                 }

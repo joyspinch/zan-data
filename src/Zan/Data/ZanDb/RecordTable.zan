@@ -1044,7 +1044,7 @@ public partial class RecordTable {
     // 调用方可继续复用 row，不能让后续修改影响 WAL 和索引。
     private void StageWrite(int opType, int id, RecordRow row) {
         byte[] data = new byte[this.schema.rowBytes];
-        NativeMemory.Copy((nint)data, (nint)row.data, data.Length);
+        Buffer.BlockCopy(row.data, 0, data, 0, data.Length);
         RecordRow snapshot = new RecordRow(this.schema, data, id, true, this);
         this.txOps.Add(new RecordTxOp(opType, id, snapshot));
     }

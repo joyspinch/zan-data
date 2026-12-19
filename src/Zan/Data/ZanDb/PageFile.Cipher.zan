@@ -66,7 +66,7 @@ public partial class PageFile {
             throw new IOException("invalid encrypted page");
         }
         byte[] sealedPage = new byte[Stride - 4];
-        NativeMemory.Copy((nint)sealedPage, (nint)record + (nint)4, Stride - 4);
+        Buffer.BlockCopy(record, 4, sealedPage, 0, Stride - 4);
         byte[] page = this.cipher.Decrypt(this.PageAad(index), sealedPage);
         length = (page[0] & 255) | ((page[1] & 255) << 8) | ((page[2] & 255) << 16) | ((page[3] & 255) << 24);
         return page;
@@ -77,8 +77,8 @@ public partial class PageFile {
         page[2] = 0; page[3] = 0;
         byte[] sealedPage = this.cipher.Encrypt(this.PageAad(index), page);
         byte[] record = new byte[Stride];
-        NativeMemory.PutString((nint)record, 0, "ZAE1", 4);
-        NativeMemory.Copy((nint)record + (nint)4, (nint)sealedPage, Stride - 4);
+        Buffer.CopyString("ZAE1", 0, record, 0, 4);
+        Buffer.BlockCopy(sealedPage, 0, record, 4, Stride - 4);
         if (this.PhysicalWriteAt(index * Stride, (nint)record, Stride) != Stride) {
             throw new IOException("encrypted page write failed");
         }
@@ -101,7 +101,8 @@ public partial class PageFile {
             if (n > count - done) { n = count - done; }
             int length = 0;
             byte[] page = this.LoadPage(offset / Payload, out length);
-            NativeMemory.Copy(raw + (nint)done, (nint)page + (nint)(pos + 4), n);
+            Span<byte> dst = new Span<byte>(raw + (nint)done, n);
+            for (int k = 0; k < n; k = k + 1) { dst[k] = page[pos + 4 + k]; }
             offset = offset + n; done = done + n;
         }
         return done;
@@ -136,7 +137,10 @@ public partial class PageFile {
             long to = start + Payload;
             if (to > end) { to = end; }
             if (to > from) {
-                NativeMemory.Copy((nint)page + (nint)(4 + from - start), raw + (nint)(from - offset), (int)(to - from));
+                int copyN = (int)(to - from);
+                int dstOff = (int)(4 + from - start);
+                Span<byte> srcSp = new Span<byte>(raw + (nint)(from - offset), copyN);
+                for (int k = 0; k < copyN; k = k + 1) { page[dstOff + k] = srcSp[k]; }
             }
             this.SavePage(i, page, i == last ? (int)(size - start) : Payload + 1);
         }
@@ -161,7 +165,7 @@ public partial class PageFile {
         int previous = 0;
         byte[] page = this.LoadPage(last, out previous);
         int used = (int)(size - last * Payload);
-        NativeMemory.Fill((nint)page + (nint)(4 + used), 0, Payload - used);
+        Buffer.Fill(page, 4 + used, Payload - used, (byte)0);
         this.SavePage(last, page, used);
         if (!this.PhysicalTruncate((last + 1) * Stride)) { return false; }
         this.logicalSize = size;

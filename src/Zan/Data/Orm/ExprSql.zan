@@ -50,13 +50,11 @@ public class ExprSql {
         int trail = (wrap == 1 || wrap == 3) ? 1 : 0;
         int total = lead + len + esc + trail;
         byte[] buf = new byte[total];
-        nint bp = (nint)buf;
-        nint sp = (nint)s;
         int dst = 0;
         if (lead == 1) { buf[dst] = 37; dst = 1; }
         if (esc == 0) {
             if (len > 0) {
-                NativeMemory.Copy(bp + (nint)dst, sp, len);
+                Buffer.CopyString(s, 0, buf, dst, len);
                 dst = dst + len;
             }
         } else {
@@ -65,7 +63,7 @@ public class ExprSql {
                 int c = s[i] & 255;
                 if (c == escCh || c == 37 || c == 95 || (escBracket && c == 91)) {
                     if (i > seg) {
-                        NativeMemory.Copy(bp + (nint)dst, sp + (nint)seg, i - seg);
+                        Buffer.CopyString(s, seg, buf, dst, i - seg);
                         dst = dst + (i - seg);
                     }
                     buf[dst] = (byte)escCh;
@@ -75,12 +73,12 @@ public class ExprSql {
                 }
             }
             if (seg < len) {
-                NativeMemory.Copy(bp + (nint)dst, sp + (nint)seg, len - seg);
+                Buffer.CopyString(s, seg, buf, dst, len - seg);
                 dst = dst + (len - seg);
             }
         }
         if (trail == 1) { buf[dst] = 37; }
-        return NativeMemory.GetString(bp, 0, total);
+        return Buffer.GetString(buf, 0, total);
     }
 
     // 遗留 LIKE 模式转义（反斜杠，保留给旧测试兼容）。
@@ -498,7 +496,7 @@ public class ExprSql {
             string fn = n.Name;
             if (fn == "Coalesce") {
                 if (pos + 12 > cap) { return -2; }
-                NativeMemory.Copy((nint)buf + (nint)pos, (nint)"COALESCE(", 9);
+                Buffer.CopyString("COALESCE(", 0, buf, pos, 9);
                 pos = pos + 9;
                 pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
@@ -515,22 +513,22 @@ public class ExprSql {
                 ExprNode branches = n.B;
                 if (branches == null || branches.Kind != 2 || branches.Name != ":") { return -1; }
                 if (pos + 28 > cap) { return -2; }
-                NativeMemory.Copy((nint)buf + (nint)pos, (nint)"(CASE WHEN ", 11);
+                Buffer.CopyString("(CASE WHEN ", 0, buf, pos, 11);
                 pos = pos + 11;
                 pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 6 > cap) { return -2; }
-                NativeMemory.Copy((nint)buf + (nint)pos, (nint)" THEN ", 6);
+                Buffer.CopyString(" THEN ", 0, buf, pos, 6);
                 pos = pos + 6;
                 pos = ExprSql.RenderFast(branches.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 6 > cap) { return -2; }
-                NativeMemory.Copy((nint)buf + (nint)pos, (nint)" ELSE ", 6);
+                Buffer.CopyString(" ELSE ", 0, buf, pos, 6);
                 pos = pos + 6;
                 pos = ExprSql.RenderFast(branches.B, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 5 > cap) { return -2; }
-                NativeMemory.Copy((nint)buf + (nint)pos, (nint)" END)", 5);
+                Buffer.CopyString(" END)", 0, buf, pos, 5);
                 return pos + 5;
             }
             int wrap = 0;
@@ -580,7 +578,7 @@ public class ExprSql {
         int savedParams = items.Count;
         byte[] buf = new byte[512];
         int len = ExprSql.RenderFast(n, buf, 512, 0, items, 0, provider, useAlias, meta);
-        if (len >= 0) { return NativeMemory.GetString((nint)buf, 0, len); }
+        if (len >= 0) { return Buffer.GetString(buf, 0, len); }
         while (items.Count > savedParams) { items.RemoveAt(items.Count - 1); }
         int exact = ExprSql.Measure(n, provider, useAlias, meta);
         if (len == -1) { throw new NotSupportedException("SQL expression rendering failed"); }
@@ -590,7 +588,7 @@ public class ExprSql {
             while (items.Count > savedParams) { items.RemoveAt(items.Count - 1); }
             throw new NotSupportedException("SQL expression rendering failed");
         }
-        return NativeMemory.GetString((nint)big, 0, bigLen);
+        return Buffer.GetString(big, 0, bigLen);
     }
 
     // 跨库方言版表达式树转 SQL：按 provider 进行方言标识符转义，useAlias 控制是否带 t. 别名，LIKE 使用通用 ESCAPE '!'。

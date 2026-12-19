@@ -111,7 +111,7 @@ public partial class Collection {
                 bool same = false;
                 if (lastVal[0] != null) {
                     string lv = lastVal[0];
-                    if (lv.Length == vLen && NativeMemory.Compare(basePtr + vStart, lv, vLen) == 0) {
+                    if (lv.Length == vLen && Collection.PtrEqualsStr(basePtr + vStart, lv, vLen)) {
                         same = true;
                     }
                 }
@@ -120,7 +120,7 @@ public partial class Collection {
                     return true;
                 }
                 if (lastVal[0] != null) { groups.Add(lastVal[0], lastCount[0]); }
-                lastVal[0] = NativeMemory.GetString(basePtr, vStart, vLen);
+                lastVal[0] = Collection.PtrGetString(basePtr, vStart, vLen);
                 lastCount[0] = 1;
                 return true;
             });

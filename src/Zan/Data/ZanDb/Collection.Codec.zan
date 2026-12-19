@@ -333,7 +333,7 @@ public partial class Collection {
                 + ((s[p + 1] & 255) << 8)
                 + ((s[p + 2] & 255) << 16)
                 + ((s[p + 3] & 255) << 24);
-                arr[i] = (double)NativeMemory.AsF32(bits);
+                arr[i] = (double)BitConverter.Int32BitsToSingle(bits);
                 p = p + 4;
             }
             np = p;

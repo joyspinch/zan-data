@@ -48,8 +48,12 @@ public class Delete {
             } else if (prov == DbProvider.SqlServer) {
                 openCh = 91; closeCh = 93; openStr = "["; closeStr = "]";
             }
-            nint cp = (nint)col;
-            if ((col[0] & 255) != openCh && NativeMemory.IndexOfAny(cp, len, 46, (byte)closeCh) < 0) {
+            bool simple = (col[0] & 255) != openCh;
+            for (int i = 0; simple && i < len; i = i + 1) {
+                int ch = col[i] & 255;
+                if (ch == 46 || ch == closeCh) { simple = false; }
+            }
+            if (simple) {
                 wb.Append(openStr);
                 wb.Append(col);
                 wb.Append(closeStr);

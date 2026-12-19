@@ -214,25 +214,30 @@ public class QueryBuilder {
 
     private static int ValidatedQuotedLen(string ident) {
         int n = ident.Length;
-        nint ip = (nint)ident;
         int dots = 0;
-        int pos = NativeMemory.Find(ip, 0, 46, n);
+        int pos = QueryBuilder.FindDot(ident, 0, n);
         while (pos >= 0) {
             dots = dots + 1;
             int next = pos + 1;
-            pos = next < n ? NativeMemory.Find(ip, next, 46, n - next) : -1;
+            pos = next < n ? QueryBuilder.FindDot(ident, next, n) : -1;
         }
         return n + (dots + 1) * 2;
     }
 
-    private static int WriteValidatedQuoted(string ident, byte[] bspan, nint bp, int dst, int openCh, int closeCh) {
+    private static int FindDot(string s, int start, int end) {
+        for (int i = start; i < end; i = i + 1) {
+            if ((s[i] & 255) == 46) { return i; }
+        }
+        return -1;
+    }
+
+    private static int WriteValidatedQuoted(string ident, byte[] bspan, int dst, int openCh, int closeCh) {
         int n = ident.Length;
-        nint ip = (nint)ident;
         int start = 0;
-        int dot = NativeMemory.Find(ip, 0, 46, n);
+        int dot = QueryBuilder.FindDot(ident, 0, n);
         if (dot < 0) {
             bspan[dst] = (byte)openCh;
-            NativeMemory.Copy(bp + (nint)(dst + 1), ip, n);
+            Buffer.CopyString(ident, 0, bspan, dst + 1, n);
             bspan[dst + 1 + n] = (byte)closeCh;
             return dst + n + 2;
         }
@@ -240,14 +245,14 @@ public class QueryBuilder {
             int segEnd = dot >= 0 ? dot : n;
             int segLen = segEnd - start;
             bspan[dst] = (byte)openCh;
-            NativeMemory.Copy(bp + (nint)(dst + 1), ip + (nint)start, segLen);
+            Buffer.CopyString(ident, start, bspan, dst + 1, segLen);
             bspan[dst + 1 + segLen] = (byte)closeCh;
             dst = dst + segLen + 2;
             if (dot < 0) { break; }
             bspan[dst] = (byte)46;
             dst = dst + 1;
             start = dot + 1;
-            dot = start < n ? NativeMemory.Find(ip, start, 46, n - start) : -1;
+            dot = start < n ? QueryBuilder.FindDot(ident, start, n) : -1;
         }
         return dst;
     }
@@ -666,62 +671,61 @@ public class QueryBuilder {
         }
 
         byte[] buf = new byte[total];
-        nint bp = (nint)buf;
         byte[] bspan = buf;
         int p = 0;
-        NativeMemory.Copy(bp + (nint)p, (nint)"SELECT ", 7); p = p + 7;
-        if (this.distinct) { NativeMemory.Copy(bp + (nint)p, (nint)"DISTINCT ", 9); p = p + 9; }
-        if (columns.Length > 0) { NativeMemory.Copy(bp + (nint)p, (nint)columns, columns.Length); p = p + columns.Length; }
-        NativeMemory.Copy(bp + (nint)p, (nint)" FROM ", 6); p = p + 6;
-        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, bp, p, this.OpenQuoteByte(), this.CloseQuoteByte());
+        Buffer.CopyString("SELECT ", 0, buf, p, 7); p = p + 7;
+        if (this.distinct) { Buffer.CopyString("DISTINCT ", 0, buf, p, 9); p = p + 9; }
+        if (columns.Length > 0) { Buffer.CopyString(columns, 0, buf, p, columns.Length); p = p + columns.Length; }
+        Buffer.CopyString(" FROM ", 0, buf, p, 6); p = p + 6;
+        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, p, this.OpenQuoteByte(), this.CloseQuoteByte());
 
-        if (jc.Length > 0) { NativeMemory.Copy(bp + (nint)p, (nint)jc, jc.Length); p = p + jc.Length; }
+        if (jc.Length > 0) { Buffer.CopyString(jc, 0, buf, p, jc.Length); p = p + jc.Length; }
         if (wc.Length > 0) {
-            NativeMemory.Copy(bp + (nint)p, (nint)" WHERE ", 7); p = p + 7;
-            NativeMemory.Copy(bp + (nint)p, (nint)wc, wc.Length); p = p + wc.Length;
+            Buffer.CopyString(" WHERE ", 0, buf, p, 7); p = p + 7;
+            Buffer.CopyString(wc, 0, buf, p, wc.Length); p = p + wc.Length;
         }
         if (this.groupByClause.Length > 0) {
-            NativeMemory.Copy(bp + (nint)p, (nint)" GROUP BY ", 10); p = p + 10;
-            NativeMemory.Copy(bp + (nint)p, (nint)this.groupByClause, this.groupByClause.Length); p = p + this.groupByClause.Length;
+            Buffer.CopyString(" GROUP BY ", 0, buf, p, 10); p = p + 10;
+            Buffer.CopyString(this.groupByClause, 0, buf, p, this.groupByClause.Length); p = p + this.groupByClause.Length;
         }
         if (this.havingClause.Length > 0) {
-            NativeMemory.Copy(bp + (nint)p, (nint)" HAVING ", 8); p = p + 8;
-            NativeMemory.Copy(bp + (nint)p, (nint)this.havingClause, this.havingClause.Length); p = p + this.havingClause.Length;
+            Buffer.CopyString(" HAVING ", 0, buf, p, 8); p = p + 8;
+            Buffer.CopyString(this.havingClause, 0, buf, p, this.havingClause.Length); p = p + this.havingClause.Length;
         }
         if (this.orderByClause.Length > 0) {
-            NativeMemory.Copy(bp + (nint)p, (nint)" ORDER BY ", 10); p = p + 10;
-            NativeMemory.Copy(bp + (nint)p, (nint)this.orderByClause, this.orderByClause.Length); p = p + this.orderByClause.Length;
+            Buffer.CopyString(" ORDER BY ", 0, buf, p, 10); p = p + 10;
+            Buffer.CopyString(this.orderByClause, 0, buf, p, this.orderByClause.Length); p = p + this.orderByClause.Length;
         }
         if (limitStyle) {
             if (this.limitVal >= 0) {
-                NativeMemory.Copy(bp + (nint)p, (nint)" LIMIT ", 7); p = p + 7;
+                Buffer.CopyString(" LIMIT ", 0, buf, p, 7); p = p + 7;
                 p = QueryBuilder.WriteIntDec(bspan, p, this.limitVal);
             }
             if (extra.Length > 0) {
-                NativeMemory.Copy(bp + (nint)p, (nint)extra, extra.Length); p = p + extra.Length;
+                Buffer.CopyString(extra, 0, buf, p, extra.Length); p = p + extra.Length;
             }
             if (this.offsetVal >= 0) {
-                NativeMemory.Copy(bp + (nint)p, (nint)" OFFSET ", 8); p = p + 8;
+                Buffer.CopyString(" OFFSET ", 0, buf, p, 8); p = p + 8;
                 p = QueryBuilder.WriteIntDec(bspan, p, this.offsetVal);
             }
         } else if (this.offsetVal >= 0 || this.limitVal >= 0) {
             if (needDefaultOrder) {
                 if (this.dialect == SqlDialect.Oracle) {
-                    NativeMemory.Copy(bp + (nint)p, (nint)" ORDER BY (SELECT 0 FROM DUAL)", 30); p = p + 30;
+                    Buffer.CopyString(" ORDER BY (SELECT 0 FROM DUAL)", 0, buf, p, 30); p = p + 30;
                 } else {
-                    NativeMemory.Copy(bp + (nint)p, (nint)" ORDER BY (SELECT 0)", 20); p = p + 20;
+                    Buffer.CopyString(" ORDER BY (SELECT 0)", 0, buf, p, 20); p = p + 20;
                 }
             }
-            NativeMemory.Copy(bp + (nint)p, (nint)" OFFSET ", 8); p = p + 8;
+            Buffer.CopyString(" OFFSET ", 0, buf, p, 8); p = p + 8;
             p = QueryBuilder.WriteIntDec(bspan, p, off);
-            NativeMemory.Copy(bp + (nint)p, (nint)" ROWS", 5); p = p + 5;
+            Buffer.CopyString(" ROWS", 0, buf, p, 5); p = p + 5;
             if (this.limitVal >= 0) {
-                NativeMemory.Copy(bp + (nint)p, (nint)" FETCH NEXT ", 12); p = p + 12;
+                Buffer.CopyString(" FETCH NEXT ", 0, buf, p, 12); p = p + 12;
                 p = QueryBuilder.WriteIntDec(bspan, p, this.limitVal);
-                NativeMemory.Copy(bp + (nint)p, (nint)" ROWS ONLY", 10); p = p + 10;
+                Buffer.CopyString(" ROWS ONLY", 0, buf, p, 10); p = p + 10;
             }
         }
-        return NativeMemory.GetString(bp, 0, total);
+        return Buffer.GetString(buf, 0, total);
     }
 
     public DbParams SelectParams() { return this.whereParams; }
@@ -738,19 +742,18 @@ public class QueryBuilder {
             }
         }
         byte[] buf = new byte[total];
-        nint bp = (nint)buf;
         byte[] bspan = buf;
         int openCh = this.OpenQuoteByte();
         int closeCh = this.CloseQuoteByte();
         int p = 0;
-        NativeMemory.Copy(bp + (nint)p, (nint)"INSERT INTO ", 12); p = p + 12;
-        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, bp, p, openCh, closeCh);
+        Buffer.CopyString("INSERT INTO ", 0, buf, p, 12); p = p + 12;
+        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, p, openCh, closeCh);
         bspan[p] = (byte)32; bspan[p + 1] = (byte)40; p = p + 2;
         for (int i = 0; i < sn; i = i + 1) {
             if (i > 0) { bspan[p] = (byte)44; bspan[p + 1] = (byte)32; p = p + 2; }
-            p = QueryBuilder.WriteValidatedQuoted(this.sets[i].column, bspan, bp, p, openCh, closeCh);
+            p = QueryBuilder.WriteValidatedQuoted(this.sets[i].column, bspan, p, openCh, closeCh);
         }
-        NativeMemory.Copy(bp + (nint)p, (nint)") VALUES (", 10); p = p + 10;
+        Buffer.CopyString(") VALUES (", 0, buf, p, 10); p = p + 10;
         if (sn > 0) {
             bspan[p] = (byte)63; p = p + 1;
             for (int i = 1; i < sn; i = i + 1) {
@@ -758,7 +761,7 @@ public class QueryBuilder {
             }
         }
         bspan[p] = (byte)41;
-        return NativeMemory.GetString(bp, 0, total);
+        return Buffer.GetString(buf, 0, total);
     }
 
     public DbParams InsertParams() {
@@ -781,24 +784,23 @@ public class QueryBuilder {
         string wc = this.MaterializeWhere();
         if (wc.Length > 0) { total = total + 7 + wc.Length; }
         byte[] buf = new byte[total];
-        nint bp = (nint)buf;
         byte[] bspan = buf;
         int openCh = this.OpenQuoteByte();
         int closeCh = this.CloseQuoteByte();
         int p = 0;
-        NativeMemory.Copy(bp + (nint)p, (nint)"UPDATE ", 7); p = p + 7;
-        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, bp, p, openCh, closeCh);
-        NativeMemory.Copy(bp + (nint)p, (nint)" SET ", 5); p = p + 5;
+        Buffer.CopyString("UPDATE ", 0, buf, p, 7); p = p + 7;
+        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, p, openCh, closeCh);
+        Buffer.CopyString(" SET ", 0, buf, p, 5); p = p + 5;
         for (int i = 0; i < sn; i = i + 1) {
             if (i > 0) { bspan[p] = (byte)44; bspan[p + 1] = (byte)32; p = p + 2; }
-            p = QueryBuilder.WriteValidatedQuoted(this.sets[i].column, bspan, bp, p, openCh, closeCh);
-            NativeMemory.Copy(bp + (nint)p, (nint)" = ?", 4); p = p + 4;
+            p = QueryBuilder.WriteValidatedQuoted(this.sets[i].column, bspan, p, openCh, closeCh);
+            Buffer.CopyString(" = ?", 0, buf, p, 4); p = p + 4;
         }
         if (wc.Length > 0) {
-            NativeMemory.Copy(bp + (nint)p, (nint)" WHERE ", 7); p = p + 7;
-            NativeMemory.Copy(bp + (nint)p, (nint)wc, wc.Length);
+            Buffer.CopyString(" WHERE ", 0, buf, p, 7); p = p + 7;
+            Buffer.CopyString(wc, 0, buf, p, wc.Length);
         }
-        return NativeMemory.GetString(bp, 0, total);
+        return Buffer.GetString(buf, 0, total);
     }
 
     public DbParams UpdateParams() {
@@ -821,16 +823,15 @@ public class QueryBuilder {
         int total = 12 + QueryBuilder.ValidatedQuotedLen(tbl);
         if (wc.Length > 0) { total = total + 7 + wc.Length; }
         byte[] buf = new byte[total];
-        nint bp = (nint)buf;
         byte[] bspan = buf;
         int p = 0;
-        NativeMemory.Copy(bp + (nint)p, (nint)"DELETE FROM ", 12); p = p + 12;
-        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, bp, p, this.OpenQuoteByte(), this.CloseQuoteByte());
+        Buffer.CopyString("DELETE FROM ", 0, buf, p, 12); p = p + 12;
+        p = QueryBuilder.WriteValidatedQuoted(tbl, bspan, p, this.OpenQuoteByte(), this.CloseQuoteByte());
         if (wc.Length > 0) {
-            NativeMemory.Copy(bp + (nint)p, (nint)" WHERE ", 7); p = p + 7;
-            NativeMemory.Copy(bp + (nint)p, (nint)wc, wc.Length);
+            Buffer.CopyString(" WHERE ", 0, buf, p, 7); p = p + 7;
+            Buffer.CopyString(wc, 0, buf, p, wc.Length);
         }
-        return NativeMemory.GetString(bp, 0, total);
+        return Buffer.GetString(buf, 0, total);
     }
 
     // 仅用于无法参数化的 DDL DEFAULT 字面量；DML 一律走 `?` 参数绑定。

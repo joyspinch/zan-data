@@ -49,7 +49,7 @@ public partial class Collection {
                     + ((body[p + 1] & 255) << 8)
                     + ((body[p + 2] & 255) << 16)
                     + ((body[p + 3] & 255) << 24);
-                    float f = NativeMemory.AsF32(bits);
+                    float f = BitConverter.Int32BitsToSingle(bits);
                     if (f != f || f - f != 0) { return -1; }
                     if (f != 0.0f) { any = true; }
                     v[j] = f;
@@ -268,7 +268,7 @@ public partial class Collection {
         if (tag == 4 || tag == 5) {
             long len = Collection.ReadVarIntRaw(basePtr, ref p, end);
             if (len < 0L || len > (long)(end - p)) { return null; }
-            string t = NativeMemory.GetString(basePtr, p, (int)len);
+            string t = Collection.PtrGetString(basePtr, p, (int)len);
             np = p + (int)len;
             return tag == 4 ? JsonValue.NewNum(t) : JsonValue.NewStr(t);
         }
@@ -282,7 +282,7 @@ public partial class Collection {
                 + (Collection.PeekB(basePtr + p + 1) << 8)
                 + (Collection.PeekB(basePtr + p + 2) << 16)
                 + (Collection.PeekB(basePtr + p + 3) << 24);
-                arr[i] = (double)NativeMemory.AsF32(bits);
+                arr[i] = (double)BitConverter.Int32BitsToSingle(bits);
                 p = p + 4;
             }
             np = p;
@@ -356,7 +356,7 @@ public partial class Collection {
         if (tag == 4) {
             long len = Collection.ReadVarIntRaw(basePtr, ref p, end);
             if (len < 0L || len > (long)(end - p)) { return -1; }
-            v = NativeMemory.GetString(basePtr, p, (int)len).ToInt64();
+            v = Collection.PtrGetString(basePtr, p, (int)len).ToInt64();
             return 1;
         }
         return 0;
@@ -372,7 +372,7 @@ public partial class Collection {
         if (tag == 5 || tag == 4) {
             long len = Collection.ReadVarIntRaw(basePtr, ref p, end);
             if (len < 0L || len > (long)(end - p)) { return -1; }
-            s = NativeMemory.GetString(basePtr, p, (int)len);
+            s = Collection.PtrGetString(basePtr, p, (int)len);
             return 1;
         }
         long iv = 0;
@@ -428,7 +428,7 @@ public partial class Collection {
                     long len = Collection.ReadVarIntRaw(basePtr, ref p, end);
                     if (len < 0L || len > (long)(end - p)) { return -1; }
                     if (len != (long)val.Length) { return 0; }
-                    return NativeMemory.Compare(basePtr + p, val, (int)len) == 0 ? 1 : 0;
+                    return Collection.PtrEqualsStr(basePtr + p, val, (int)len) ? 1 : 0;
                 }
                 if (tag == 10) {
                     return val.Length == 0 ? 1 : 0;
@@ -455,6 +455,23 @@ public partial class Collection {
     public static int PeekB(nint p) {
         Span<byte> sp = new Span<byte>(p, 1);
         return sp[0] & 255;
+    }
+
+    internal static string PtrGetString(nint basePtr, int offset, int len) {
+        if (len <= 0) { return ""; }
+        Span<byte> sp = new Span<byte>(basePtr + (nint)offset, len);
+        byte[] buf = new byte[len];
+        for (int i = 0; i < len; i = i + 1) { buf[i] = sp[i]; }
+        return Buffer.GetString(buf, 0, len);
+    }
+
+    internal static bool PtrEqualsStr(nint ptr, string s, int len) {
+        if (s == null || s.Length < len) { return false; }
+        Span<byte> sp = new Span<byte>(ptr, len);
+        for (int i = 0; i < len; i = i + 1) {
+            if ((sp[i] & 255) != (s[i] & 255)) { return false; }
+        }
+        return true;
     }
 
     public static long ReadVarIntRaw(nint basePtr, ref int p, int limit) {

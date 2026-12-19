@@ -101,11 +101,9 @@ public class SegmentBloom {
         b.WriteU32((long)blen);
         b.WriteU8(this.hashCount);
         if (blen > 0) {
-            b.EnsureRoom(blen);
-            NativeMemory.Copy(b.Raw() + (nint)b.Length(), (nint)this.bits, blen);
-            b.length = b.length + blen;
+            b.WriteBytes(this.bits, 0, blen);
         }
-        long crc = NativeMemory.Crc32(b.Raw(), 5 + blen);
+        long crc = b.Crc32(5 + blen);
         b.WriteU32(crc);
         return b;
     }
@@ -120,13 +118,14 @@ public class SegmentBloom {
         }
         int blen = (int)blenL;
         if (b.Length() != 9 + blen) { return null; }
-        long expectedCrc = NativeMemory.Crc32(b.Raw(), 5 + blen);
+        long expectedCrc = b.Crc32(5 + blen);
         b.SeekRead(5 + blen);
         long storedCrc = b.ReadU32();
         if (expectedCrc != storedCrc) { return null; }
         byte[] bits = new byte[blen];
         if (blen > 0) {
-            NativeMemory.Copy((nint)bits, b.Raw() + (nint)5, blen);
+            Span<byte> sp = new Span<byte>(b.Raw() + (nint)5, blen);
+            for (int i = 0; i < blen; i = i + 1) { bits[i] = sp[i]; }
         }
         return new SegmentBloom(bits, k);
     }

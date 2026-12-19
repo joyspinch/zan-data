@@ -143,10 +143,10 @@ public class RecordRow {
         int len = val != null ? val.Length : 0;
         if (len > max) { len = max; }
         if (len > 0) {
-            NativeMemory.Copy((nint)this.data + (nint)off, (nint)val, len);
+            Buffer.CopyString(val, 0, this.data, off, len);
         }
         if (len < max) {
-            NativeMemory.Fill((nint)this.data + (nint)(off + len), 0, max - len);
+            Buffer.Fill(this.data, off + len, max - len, (byte)0);
         }
     }
 
@@ -163,7 +163,7 @@ public class RecordRow {
         }
         int off = col.offset;
         int max = col.fixedLen;
-        int nul = max > 0 ? NativeMemory.Find((nint)this.data, off, 0, max) : -1;
+        int nul = max > 0 ? Buffer.IndexOf(this.data, off, max, (byte)0) : -1;
         int len = nul < 0 ? max : (nul - off);
         if (len == 0) { return ""; }
         return Encoding.GetString(this.data, off, len);
@@ -295,10 +295,10 @@ public class RecordRow {
         int len = val != null ? val.Length : 0;
         if (len > max) { len = max; }
         if (len > 0) {
-            NativeMemory.Copy((nint)this.data + (nint)off, (nint)val, len);
+            Buffer.CopyString(val, 0, this.data, off, len);
         }
         if (len < max) {
-            NativeMemory.Fill((nint)this.data + (nint)(off + len), 0, max - len);
+            Buffer.Fill(this.data, off + len, max - len, (byte)0);
         }
     }
 
@@ -309,7 +309,7 @@ public class RecordRow {
         }
         int off = col.offset;
         int max = col.fixedLen;
-        int nul = max > 0 ? NativeMemory.Find((nint)this.data, off, 0, max) : -1;
+        int nul = max > 0 ? Buffer.IndexOf(this.data, off, max, (byte)0) : -1;
         int len = nul < 0 ? max : (nul - off);
         if (len == 0) { return ""; }
         return Encoding.GetString(this.data, off, len);

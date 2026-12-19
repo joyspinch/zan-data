@@ -302,7 +302,7 @@ public partial class RecordTable {
                             throw new IOException("short read during AddColumn at row " + Convert.ToString(id));
                         }
                         // 新列区域保持 0 初始化（Int/Float=0, Bool=false, FixedStr="", VarStr/Blob=(0,0)）
-                        NativeMemory.Copy((nint)newBuf, (nint)oldBuf, oldRowBytes);
+                        Buffer.BlockCopy(oldBuf, 0, newBuf, 0, oldRowBytes);
                         long newOff = newDataOffset + (long)(id - 1) * (long)newRowBytes;
                         if (newFile.WriteAt(newOff, (nint)newBuf, newRowBytes) != newRowBytes) {
                             throw new IOException("short write during AddColumn at row " + Convert.ToString(id));
@@ -621,7 +621,7 @@ public partial class RecordTable {
                     continue;
                 }
                 byte[] buf = new byte[rbytes];
-                NativeMemory.Copy((nint)buf, chunkPtr + (nint)rowOff, rbytes);
+                Buffer.BlockCopy(chunk, rowOff, buf, 0, rbytes);
                 RecordRow r = new RecordRow(this.schema, buf, curId, true, this);
                 string key = RecordTable.ExtractColKeyFor(r, col);
                 if (key != null) {
@@ -678,7 +678,7 @@ public partial class RecordTable {
                     continue;
                 }
                 byte[] buf = new byte[rbytes];
-                NativeMemory.Copy((nint)buf, chunkPtr + (nint)rowOff, rbytes);
+                Buffer.BlockCopy(chunk, rowOff, buf, 0, rbytes);
                 RecordRow r = new RecordRow(this.schema, buf, curId, true, this);
                 string key = this.ExtractCompositeKeyLocked(r, partNames);
                 List<int> bucket = null;

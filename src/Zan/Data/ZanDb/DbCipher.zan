@@ -16,12 +16,12 @@ internal class DbCipher {
     }
 
     internal void Clear() {
-        if (this.key != null) { NativeMemory.Fill((nint)this.key, 0, 32); this.key = null; }
+        if (this.key != null) { Buffer.Fill(this.key, 0, 32, (byte)0); this.key = null; }
     }
 
     internal DbCipher ForPath(string path) {
         byte[] copy = new byte[32];
-        NativeMemory.Copy((nint)copy, (nint)this.key, 32);
+        Buffer.BlockCopy(this.key, 0, copy, 0, 32);
         return new DbCipher(path, copy);
     }
 
@@ -44,9 +44,9 @@ internal class DbCipher {
         byte[] encrypted = AesGcm.Encrypt(key, 32, iv, aad, aad.Length, data, n, tag);
         if (encrypted == null) { throw new IOException("database encryption failed"); }
         byte[] result = new byte[n + 28];
-        NativeMemory.Copy((nint)result, (nint)iv, 12);
-        NativeMemory.Copy((nint)result + (nint)12, (nint)tag, 16);
-        NativeMemory.Copy((nint)result + (nint)28, (nint)encrypted, n);
+        Buffer.BlockCopy(iv, 0, result, 0, 12);
+        Buffer.BlockCopy(tag, 0, result, 12, 16);
+        Buffer.BlockCopy(encrypted, 0, result, 28, n);
         return result;
     }
 
@@ -86,9 +86,9 @@ internal class DbCipher {
         string kek = Derive(password, salt);
         byte[] sealedKey = Seal(kek, "ZDK1", this.key, 32);
         byte[] header = new byte[80];
-        NativeMemory.PutString((nint)header, 0, "ZDK1", 4);
-        NativeMemory.Copy((nint)header + (nint)4, (nint)salt, 16);
-        NativeMemory.Copy((nint)header + (nint)20, (nint)sealedKey, 60);
+        Buffer.CopyString("ZDK1", 0, header, 0, 4);
+        Buffer.BlockCopy(salt, 0, header, 4, 16);
+        Buffer.BlockCopy(sealedKey, 0, header, 20, 60);
         string path = this.root + ".zkey";
         string temp = path + "." + Guid.New() + ".tmp";
         try {

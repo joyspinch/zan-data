@@ -77,7 +77,7 @@ public class Select {
         int cap = Select.NextCap(this.wLen, this.wBuf == null ? 0 : this.wBuf.Length, 256, need);
         byte[] next = new byte[cap];
         if (this.wLen > 0) {
-            NativeMemory.Copy((nint)next, (nint)this.wBuf, this.wLen);
+            Buffer.BlockCopy(this.wBuf, 0, next, 0, this.wLen);
         }
         this.wBuf = next;
     }
@@ -86,7 +86,7 @@ public class Select {
         int cap = Select.NextCap(this.obLen, this.obBuf == null ? 0 : this.obBuf.Length, 96, need);
         byte[] next = new byte[cap];
         if (this.obLen > 0) {
-            NativeMemory.Copy((nint)next, (nint)this.obBuf, this.obLen);
+            Buffer.BlockCopy(this.obBuf, 0, next, 0, this.obLen);
         }
         this.obBuf = next;
     }
@@ -95,7 +95,7 @@ public class Select {
         int cap = Select.NextCap(this.gbLen, this.gbBuf == null ? 0 : this.gbBuf.Length, 64, need);
         byte[] next = new byte[cap];
         if (this.gbLen > 0) {
-            NativeMemory.Copy((nint)next, (nint)this.gbBuf, this.gbLen);
+            Buffer.BlockCopy(this.gbBuf, 0, next, 0, this.gbLen);
         }
         this.gbBuf = next;
     }
@@ -104,7 +104,7 @@ public class Select {
         int cap = Select.NextCap(this.hLen, this.hBuf == null ? 0 : this.hBuf.Length, 96, need);
         byte[] next = new byte[cap];
         if (this.hLen > 0) {
-            NativeMemory.Copy((nint)next, (nint)this.hBuf, this.hLen);
+            Buffer.BlockCopy(this.hBuf, 0, next, 0, this.hLen);
         }
         this.hBuf = next;
     }
@@ -112,7 +112,7 @@ public class Select {
     private static byte[] CloneBuf(byte[] src, int len) {
         if (len <= 0 || src == null) { return null; }
         byte[] copy = new byte[len];
-        NativeMemory.Copy((nint)copy, (nint)src, len);
+        Buffer.BlockCopy(src, 0, copy, 0, len);
         return copy;
     }
 
@@ -148,7 +148,7 @@ public class Select {
     public DbParams Params() { return this.ps; }
 
     public string GroupKey() {
-        return this.gbLen == 0 ? "" : NativeMemory.GetString((nint)this.gbBuf, 0, this.gbLen);
+        return this.gbLen == 0 ? "" : Buffer.GetString(this.gbBuf, 0, this.gbLen);
     }
 
     public bool NavOn(int i) { return this.navOn != null && i >= 0 && i < this.navOn.Count && this.navOn[i]; }
@@ -163,7 +163,7 @@ public class Select {
         int p = this.gbLen;
         if (p > 0) { b[p] = 44; b[p + 1] = 32; p = p + 2; }
         if (cl > 0) {
-            NativeMemory.Copy((nint)b + (nint)p, (nint)col, cl);
+            Buffer.CopyString(col, 0, b, p, cl);
             p = p + cl;
         }
         this.gbLen = p;
@@ -200,7 +200,7 @@ public class Select {
             p = p + 5;
         }
         if (cl > 0) {
-            NativeMemory.Copy((nint)b + (nint)p, (nint)condition, cl);
+            Buffer.CopyString(condition, 0, b, p, cl);
             p = p + cl;
         }
         this.hLen = p;
@@ -220,7 +220,7 @@ public class Select {
             p = p + 5;
         }
         if (fl > 0) {
-            NativeMemory.Copy((nint)b + (nint)p, (nint)f, fl);
+            Buffer.CopyString(f, 0, b, p, fl);
             p = p + fl;
         }
         this.wLen = p;
@@ -271,7 +271,7 @@ public class Select {
                 p = p + 5;
             }
             b[p] = 116; b[p + 1] = 46; b[p + 2] = oq; p = p + 3;
-            NativeMemory.Copy((nint)b + (nint)p, (nint)c, nl); p = p + nl;
+            Buffer.CopyString(c, 0, b, p, nl); p = p + nl;
             b[p] = cq; b[p + 1] = 32; b[p + 2] = 61; b[p + 3] = 32; b[p + 4] = 63; p = p + 5;
             this.wLen = p;
             v.BindAs(this.ps, i, this.meta.KindOf(c));
@@ -329,7 +329,7 @@ public class Select {
             p = p + 5;
         }
         b[p] = 116; b[p + 1] = 46; b[p + 2] = oq; p = p + 3;
-        NativeMemory.Copy((nint)b + (nint)p, (nint)n, nl); p = p + nl;
+        Buffer.CopyString(n, 0, b, p, nl); p = p + nl;
         b[p] = cq; p = p + 1;
         if (opKind == 0) { // " = ?"
             b[p] = 32; b[p + 1] = 61; b[p + 2] = 32; b[p + 3] = 63; p = p + 4;
@@ -518,7 +518,7 @@ public class Select {
             p = p + 5;
         }
         b[p] = 116; b[p + 1] = 46; b[p + 2] = oq; p = p + 3;
-        NativeMemory.Copy((nint)b + (nint)p, (nint)n, nl); p = p + nl;
+        Buffer.CopyString(n, 0, b, p, nl); p = p + nl;
         b[p] = cq; b[p + 1] = 32; b[p + 2] = 73; b[p + 3] = 78; b[p + 4] = 32; b[p + 5] = 40; b[p + 6] = 63;
         p = p + 7;
         for (int i = 1; i < count; i = i + 1) {
@@ -580,7 +580,6 @@ public class Select {
             throw new Exception("WhereLikeAny without columns");
         }
         int clen = cols.Length;
-        nint cp = (nint)cols;
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
         byte oq = 34; byte cq = 34;
         if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
@@ -591,7 +590,7 @@ public class Select {
         int n = 0;
         int pos = 0;
         while (pos <= clen) {
-            int bar = pos < clen ? NativeMemory.Find(cp, pos, 124, clen - pos) : -1;
+            int bar = pos < clen ? cols.IndexOf("|", pos) : -1;
             int segEnd = bar < 0 ? clen : bar;
             int l = pos;
             int r = segEnd;
@@ -622,7 +621,7 @@ public class Select {
                     b[p] = 32; b[p + 1] = 79; b[p + 2] = 82; b[p + 3] = 32; p = p + 4;
                 }
                 b[p] = 116; b[p + 1] = 46; b[p + 2] = oq; p = p + 3;
-                NativeMemory.Copy((nint)b + (nint)p, (nint)colName, nl); p = p + nl;
+                Buffer.CopyString(colName, 0, b, p, nl); p = p + nl;
                 b[p] = cq; b[p + 1] = 32; b[p + 2] = 76; b[p + 3] = 73; b[p + 4] = 75;
                 b[p + 5] = 69; b[p + 6] = 32; b[p + 7] = 63; b[p + 8] = 32;
                 b[p + 9] = 69; b[p + 10] = 83; b[p + 11] = 67; b[p + 12] = 65; b[p + 13] = 80; b[p + 14] = 69;
@@ -670,7 +669,7 @@ public class Select {
         byte[] b = this.obBuf;
         int p = this.obLen;
         if (p > 0) { b[p] = 44; b[p + 1] = 32; p = p + 2; }
-        if (cl > 0) { NativeMemory.Copy((nint)b + (nint)p, (nint)col, cl); p = p + cl; }
+        if (cl > 0) { Buffer.CopyString(col, 0, b, p, cl); p = p + cl; }
         this.obLen = p;
     }
 
@@ -685,7 +684,7 @@ public class Select {
         byte[] b = this.obBuf;
         int p = this.obLen;
         if (p > 0) { b[p] = 44; b[p + 1] = 32; p = p + 2; }
-        if (cl > 0) { NativeMemory.Copy((nint)b + (nint)p, (nint)col, cl); p = p + cl; }
+        if (cl > 0) { Buffer.CopyString(col, 0, b, p, cl); p = p + cl; }
         b[p] = 32; b[p + 1] = 68; b[p + 2] = 69; b[p + 3] = 83; b[p + 4] = 67;
         this.obLen = p + 5;
     }
@@ -710,7 +709,7 @@ public class Select {
         int p = this.obLen;
         if (p > 0) { b[p] = 44; b[p + 1] = 32; p = p + 2; }
         b[p] = 116; b[p + 1] = 46; b[p + 2] = oq; p = p + 3;
-        NativeMemory.Copy((nint)b + (nint)p, (nint)n, nl); p = p + nl;
+        Buffer.CopyString(n, 0, b, p, nl); p = p + nl;
         b[p] = cq;
         this.obLen = p + 1;
     }
@@ -735,7 +734,7 @@ public class Select {
         int p = this.obLen;
         if (p > 0) { b[p] = 44; b[p + 1] = 32; p = p + 2; }
         b[p] = 116; b[p + 1] = 46; b[p + 2] = oq; p = p + 3;
-        NativeMemory.Copy((nint)b + (nint)p, (nint)n, nl); p = p + nl;
+        Buffer.CopyString(n, 0, b, p, nl); p = p + nl;
         b[p] = cq; b[p + 1] = 32; b[p + 2] = 68; b[p + 3] = 69; b[p + 4] = 83; b[p + 5] = 67;
         this.obLen = p + 6;
     }
@@ -747,7 +746,7 @@ public class Select {
         int cl = col.Length;
         if (cl > 0) {
             if (this.gbBuf == null || cl > this.gbBuf.Length) { this.GrowGb(cl); }
-            NativeMemory.Copy((nint)this.gbBuf, (nint)col, cl);
+            Buffer.CopyString(col, 0, this.gbBuf, 0, cl);
             this.gbLen = cl;
         }
     }
@@ -759,7 +758,7 @@ public class Select {
         byte[] b = this.obBuf;
         int p = this.obLen;
         if (p > 0) { b[p] = 44; b[p + 1] = 32; p = p + 2; }
-        if (gl > 0) { NativeMemory.Copy((nint)b + (nint)p, (nint)this.gbBuf, gl); p = p + gl; }
+        if (gl > 0) { Buffer.BlockCopy(this.gbBuf, 0, b, p, gl); p = p + gl; }
         this.obLen = p;
     }
 
@@ -770,7 +769,7 @@ public class Select {
         byte[] b = this.obBuf;
         int p = this.obLen;
         if (p > 0) { b[p] = 44; b[p + 1] = 32; p = p + 2; }
-        if (gl > 0) { NativeMemory.Copy((nint)b + (nint)p, (nint)this.gbBuf, gl); p = p + gl; }
+        if (gl > 0) { Buffer.BlockCopy(this.gbBuf, 0, b, p, gl); p = p + gl; }
         b[p] = 32; b[p + 1] = 68; b[p + 2] = 69; b[p + 3] = 83; b[p + 4] = 67;
         this.obLen = p + 5;
     }
@@ -855,21 +854,20 @@ public class Select {
             + this.wLen + this.gbLen + this.hLen + (includeOrder ? this.obLen : 0);
 
         byte[] buf = new byte[totalCap];
-        nint dst = (nint)buf;
         int p = 0;
 
         if (mode == 3) {
             if (this.gbLen == 0 && !this.distinct) {
-                NativeMemory.Copy(dst, (nint)"SELECT COUNT(*)", 15);
+                Buffer.CopyString("SELECT COUNT(*)", 0, buf, 0, 15);
                 p = 15;
             } else {
-                NativeMemory.Copy(dst, (nint)"SELECT COUNT(*) FROM (SELECT ", 29);
+                Buffer.CopyString("SELECT COUNT(*) FROM (SELECT ", 0, buf, 0, 29);
                 p = 29;
                 if (this.distinct && this.gbLen == 0) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)"DISTINCT ", 9);
+                    Buffer.CopyString("DISTINCT ", 0, buf, p, 9);
                     p = p + 9;
                     if (selList.Length > 0) {
-                        NativeMemory.Copy(dst + (nint)p, (nint)selList, selList.Length);
+                        Buffer.CopyString(selList, 0, buf, p, selList.Length);
                         p = p + selList.Length;
                     }
                     if (this.navOn != null) {
@@ -877,7 +875,7 @@ public class Select {
                             if (this.navOn[i]) {
                                 string ns = this.meta.Navs[i].SelectList(pv);
                                 if (ns.Length > 0) {
-                                    NativeMemory.Copy(dst + (nint)p, (nint)ns, ns.Length);
+                                    Buffer.CopyString(ns, 0, buf, p, ns.Length);
                                     p = p + ns.Length;
                                 }
                             }
@@ -888,15 +886,15 @@ public class Select {
                 }
             }
         } else {
-            NativeMemory.Copy(dst, (nint)"SELECT ", 7);
+            Buffer.CopyString("SELECT ", 0, buf, 0, 7);
             p = 7;
             if (entity) {
                 if (this.distinct) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)"DISTINCT ", 9);
+                    Buffer.CopyString("DISTINCT ", 0, buf, p, 9);
                     p = p + 9;
                 }
                 if (selList.Length > 0) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)selList, selList.Length);
+                    Buffer.CopyString(selList, 0, buf, p, selList.Length);
                     p = p + selList.Length;
                 }
                 if (this.navOn != null) {
@@ -904,31 +902,31 @@ public class Select {
                         if (this.navOn[i]) {
                             string ns = this.meta.Navs[i].SelectList(pv);
                             if (ns.Length > 0) {
-                                NativeMemory.Copy(dst + (nint)p, (nint)ns, ns.Length);
+                                Buffer.CopyString(ns, 0, buf, p, ns.Length);
                                 p = p + ns.Length;
                             }
                         }
                     }
                 }
             } else if (customLen > 0) {
-                NativeMemory.Copy(dst + (nint)p, (nint)customSel, customLen);
+                Buffer.CopyString(customSel, 0, buf, p, customLen);
                 p = p + customLen;
             }
         }
 
         // FROM <table> t
-        NativeMemory.Copy(dst + (nint)p, (nint)" FROM ", 6);
+        Buffer.CopyString(" FROM ", 0, buf, p, 6);
         p = p + 6;
         buf[p] = oq; p = p + 1;
         if (tblLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)this.tbl, tblLen);
+            Buffer.CopyString(this.tbl, 0, buf, p, tblLen);
             p = p + tblLen;
         }
         buf[p] = cq; buf[p + 1] = 32; buf[p + 2] = 116; p = p + 3;
 
         bool canLock = allowForUpdate && this.forUpdate && (!requireDbForLock || this.db != null);
         if (canLock && pv == DbProvider.SqlServer) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" WITH (UPDLOCK, ROWLOCK)", 24);
+            Buffer.CopyString(" WITH (UPDLOCK, ROWLOCK)", 0, buf, p, 24);
             p = p + 24;
         }
         if ((mode == 0 || mode == 3 || exists) && this.navOn != null) {
@@ -936,7 +934,7 @@ public class Select {
                 if (this.navOn[i]) {
                     string jn = this.meta.Navs[i].Join();
                     if (jn.Length > 0) {
-                        NativeMemory.Copy(dst + (nint)p, (nint)jn, jn.Length);
+                        Buffer.CopyString(jn, 0, buf, p, jn.Length);
                         p = p + jn.Length;
                     }
                 }
@@ -945,94 +943,93 @@ public class Select {
 
         // WHERE / GROUP BY / HAVING
         if (this.wLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" WHERE ", 7);
+            Buffer.CopyString(" WHERE ", 0, buf, p, 7);
             p = p + 7;
-            NativeMemory.Copy(dst + (nint)p, (nint)this.wBuf, this.wLen);
+            Buffer.BlockCopy(this.wBuf, 0, buf, p, this.wLen);
             p = p + this.wLen;
         }
         if (this.gbLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" GROUP BY ", 10);
+            Buffer.CopyString(" GROUP BY ", 0, buf, p, 10);
             p = p + 10;
-            NativeMemory.Copy(dst + (nint)p, (nint)this.gbBuf, this.gbLen);
+            Buffer.BlockCopy(this.gbBuf, 0, buf, p, this.gbLen);
             p = p + this.gbLen;
         }
         if (this.hLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" HAVING ", 8);
+            Buffer.CopyString(" HAVING ", 0, buf, p, 8);
             p = p + 8;
-            NativeMemory.Copy(dst + (nint)p, (nint)this.hBuf, this.hLen);
+            Buffer.BlockCopy(this.hBuf, 0, buf, p, this.hLen);
             p = p + this.hLen;
         }
 
         if (mode == 3) {
             if (this.gbLen > 0 || this.distinct) {
                 if (pv == DbProvider.Oracle) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)") cnt", 5);
+                    Buffer.CopyString(") cnt", 0, buf, p, 5);
                     p = p + 5;
                 } else {
-                    NativeMemory.Copy(dst + (nint)p, (nint)") AS cnt", 8);
+                    Buffer.CopyString(") AS cnt", 0, buf, p, 8);
                     p = p + 8;
                 }
             }
-            return NativeMemory.GetString(dst, 0, p);
+            return Buffer.GetString(buf, 0, p);
         }
 
         if (includeOrderLimit) {
             if (includeOrder && this.obLen > 0) {
-                NativeMemory.Copy(dst + (nint)p, (nint)" ORDER BY ", 10);
+                Buffer.CopyString(" ORDER BY ", 0, buf, p, 10);
                 p = p + 10;
-                NativeMemory.Copy(dst + (nint)p, (nint)this.obBuf, this.obLen);
+                Buffer.BlockCopy(this.obBuf, 0, buf, p, this.obLen);
                 p = p + this.obLen;
             }
             p = this.WriteLimitOffset(buf, p, pv, exists ? 1 : this.limN, includeOrder && this.obLen > 0);
             if (canLock) {
                 if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB || pv == DbProvider.PostgreSQL
                     || pv == DbProvider.Kingbase || pv == DbProvider.OpenGauss || pv == DbProvider.Oracle) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)" FOR UPDATE", 11);
+                    Buffer.CopyString(" FOR UPDATE", 0, buf, p, 11);
                     p = p + 11;
                 }
             }
         }
 
-        return NativeMemory.GetString(dst, 0, p);
+        return Buffer.GetString(buf, 0, p);
     }
 
     public string BuildTail() {
         int tot = this.wLen + this.gbLen + this.hLen + this.obLen;
         if (tot == 0) { return ""; }
         byte[] buf = new byte[tot + 40];
-        nint dst = (nint)buf;
         int p = 0;
         if (this.wLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" WHERE ", 7); p = p + 7;
-            NativeMemory.Copy(dst + (nint)p, (nint)this.wBuf, this.wLen); p = p + this.wLen;
+            Buffer.CopyString(" WHERE ", 0, buf, p, 7); p = p + 7;
+            Buffer.BlockCopy(this.wBuf, 0, buf, p, this.wLen); p = p + this.wLen;
         }
         if (this.gbLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" GROUP BY ", 10); p = p + 10;
-            NativeMemory.Copy(dst + (nint)p, (nint)this.gbBuf, this.gbLen); p = p + this.gbLen;
+            Buffer.CopyString(" GROUP BY ", 0, buf, p, 10); p = p + 10;
+            Buffer.BlockCopy(this.gbBuf, 0, buf, p, this.gbLen); p = p + this.gbLen;
         }
         if (this.hLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" HAVING ", 8); p = p + 8;
-            NativeMemory.Copy(dst + (nint)p, (nint)this.hBuf, this.hLen); p = p + this.hLen;
+            Buffer.CopyString(" HAVING ", 0, buf, p, 8); p = p + 8;
+            Buffer.BlockCopy(this.hBuf, 0, buf, p, this.hLen); p = p + this.hLen;
         }
         if (this.obLen > 0) {
-            NativeMemory.Copy(dst + (nint)p, (nint)" ORDER BY ", 10); p = p + 10;
-            NativeMemory.Copy(dst + (nint)p, (nint)this.obBuf, this.obLen); p = p + this.obLen;
+            Buffer.CopyString(" ORDER BY ", 0, buf, p, 10); p = p + 10;
+            Buffer.BlockCopy(this.obBuf, 0, buf, p, this.obLen); p = p + this.obLen;
         }
-        return NativeMemory.GetString(dst, 0, p);
+        return Buffer.GetString(buf, 0, p);
     }
 
     void AppendConditions(StringBuilder sb) {
         if (this.wLen > 0) {
             sb.Append(" WHERE ");
-            sb.Append(NativeMemory.GetString((nint)this.wBuf, 0, this.wLen));
+            sb.Append(Buffer.GetString(this.wBuf, 0, this.wLen));
         }
         if (this.gbLen > 0) {
             sb.Append(" GROUP BY ");
-            sb.Append(NativeMemory.GetString((nint)this.gbBuf, 0, this.gbLen));
+            sb.Append(Buffer.GetString(this.gbBuf, 0, this.gbLen));
         }
         if (this.hLen > 0) {
             sb.Append(" HAVING ");
-            sb.Append(NativeMemory.GetString((nint)this.hBuf, 0, this.hLen));
+            sb.Append(Buffer.GetString(this.hBuf, 0, this.hLen));
         }
     }
 
@@ -1040,7 +1037,7 @@ public class Select {
         this.AppendConditions(sb);
         if (this.obLen > 0) {
             sb.Append(" ORDER BY ");
-            sb.Append(NativeMemory.GetString((nint)this.obBuf, 0, this.obLen));
+            sb.Append(Buffer.GetString(this.obBuf, 0, this.obLen));
         }
     }
 
@@ -1052,43 +1049,42 @@ public class Select {
     }
 
     private int WriteLimitOffset(byte[] buf, int p, int pv, int limit, bool ordered) {
-        nint dst = (nint)buf;
         if (limit >= 0 || this.offN >= 0) {
             if (pv == DbProvider.SqlServer || pv == DbProvider.Oracle) {
                 int off = this.offN < 0 ? 0 : this.offN;
                 if (!ordered) {
                     if (this.distinct && pv == DbProvider.SqlServer) {
-                        NativeMemory.Copy(dst + (nint)p, (nint)" ORDER BY 1", 11); p = p + 11;
+                        Buffer.CopyString(" ORDER BY 1", 0, buf, p, 11); p = p + 11;
                     } else if (pv == DbProvider.SqlServer) {
-                        NativeMemory.Copy(dst + (nint)p, (nint)" ORDER BY (SELECT 0)", 20);
+                        Buffer.CopyString(" ORDER BY (SELECT 0)", 0, buf, p, 20);
                         p = p + 20;
                     } else {
-                        NativeMemory.Copy(dst + (nint)p, (nint)" ORDER BY (SELECT 0 FROM DUAL)", 30);
+                        Buffer.CopyString(" ORDER BY (SELECT 0 FROM DUAL)", 0, buf, p, 30);
                         p = p + 30;
                     }
                 }
-                NativeMemory.Copy(dst + (nint)p, (nint)" OFFSET ", 8); p = p + 8;
+                Buffer.CopyString(" OFFSET ", 0, buf, p, 8); p = p + 8;
                 p = Select.WriteIntInline(buf, p, off);
-                NativeMemory.Copy(dst + (nint)p, (nint)" ROWS", 5); p = p + 5;
+                Buffer.CopyString(" ROWS", 0, buf, p, 5); p = p + 5;
                 if (limit >= 0) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)" FETCH NEXT ", 12); p = p + 12;
+                    Buffer.CopyString(" FETCH NEXT ", 0, buf, p, 12); p = p + 12;
                     p = Select.WriteIntInline(buf, p, limit);
-                    NativeMemory.Copy(dst + (nint)p, (nint)" ROWS ONLY", 10); p = p + 10;
+                    Buffer.CopyString(" ROWS ONLY", 0, buf, p, 10); p = p + 10;
                 }
             } else {
                 if (limit >= 0) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)" LIMIT ", 7); p = p + 7;
+                    Buffer.CopyString(" LIMIT ", 0, buf, p, 7); p = p + 7;
                     p = Select.WriteIntInline(buf, p, limit);
                 }
                 if (limit < 0 && this.offN >= 0) {
                     string extra = Select.OffsetLimit(pv);
                     if (extra.Length > 0) {
-                        NativeMemory.Copy(dst + (nint)p, (nint)extra, extra.Length);
+                        Buffer.CopyString(extra, 0, buf, p, extra.Length);
                         p = p + extra.Length;
                     }
                 }
                 if (this.offN >= 0) {
-                    NativeMemory.Copy(dst + (nint)p, (nint)" OFFSET ", 8); p = p + 8;
+                    Buffer.CopyString(" OFFSET ", 0, buf, p, 8); p = p + 8;
                     p = Select.WriteIntInline(buf, p, this.offN);
                 }
             }
@@ -1101,7 +1097,7 @@ public class Select {
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
         byte[] buf = new byte[128];
         int p = this.WriteLimitOffset(buf, 0, pv, this.limN, this.obLen > 0);
-        return NativeMemory.GetString((nint)buf, 0, p);
+        return Buffer.GetString(buf, 0, p);
     }
 
     public void AppendLimitOffset(StringBuilder sb) {

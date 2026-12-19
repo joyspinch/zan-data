@@ -143,7 +143,7 @@ public class Insert {
         return Dialect.QuoteIdentifier(p, ident).Length;
     }
 
-    private static int WriteQuoted(byte[] buf, nint bp, int pos, int p, string ident) {
+    private static int WriteQuoted(byte[] buf, int pos, int p, string ident) {
         if (ident == null || ident.Length == 0) { return pos; }
         int len = ident.Length;
         if (len == 1 && (ident[0] & 255) == 42) {
@@ -168,12 +168,12 @@ public class Insert {
         }
         if (simple) {
             buf[pos] = (byte)openCh;
-            NativeMemory.Copy(bp + (nint)(pos + 1), (nint)ident, len);
+            Buffer.CopyString(ident, 0, buf, (pos + 1), len);
             buf[pos + 1 + len] = (byte)closeCh;
             return pos + len + 2;
         }
         string q = Dialect.QuoteIdentifier(p, ident);
-        NativeMemory.Copy(bp + (nint)pos, (nint)q, q.Length);
+        Buffer.CopyString(q, 0, buf, pos, q.Length);
         return pos + q.Length;
     }
 
@@ -254,42 +254,42 @@ public class Insert {
         return (my ? 25 : (14 + keysLen + 16)) + bodyLen;
     }
 
-    private int WriteConflict(byte[] buf, nint bp, int pos, int p,
+    private int WriteConflict(byte[] buf, int pos, int p,
                               List<string> keys, int[] modes, int updateCount) {
         if (!this.upsert) { return pos; }
         bool my = p == DbProvider.MySQL || p == DbProvider.MariaDB;
         if (this.nop || updateCount == 0) {
             if (my) {
-                NativeMemory.Copy(bp + (nint)pos, (nint)" ON DUPLICATE KEY UPDATE ", 25);
+                Buffer.CopyString(" ON DUPLICATE KEY UPDATE ", 0, buf, pos, 25);
                 pos = pos + 25;
-                pos = Insert.WriteQuoted(buf, bp, pos, p, keys[0]);
-                NativeMemory.Copy(bp + (nint)pos, (nint)" = ", 3);
+                pos = Insert.WriteQuoted(buf, pos, p, keys[0]);
+                Buffer.CopyString(" = ", 0, buf, pos, 3);
                 pos = pos + 3;
-                pos = Insert.WriteQuoted(buf, bp, pos, p, keys[0]);
+                pos = Insert.WriteQuoted(buf, pos, p, keys[0]);
             } else {
-                NativeMemory.Copy(bp + (nint)pos, (nint)" ON CONFLICT (", 14);
+                Buffer.CopyString(" ON CONFLICT (", 0, buf, pos, 14);
                 pos = pos + 14;
                 for (int i = 0; i < keys.Count; i = i + 1) {
                     if (i > 0) { buf[pos] = 44; buf[pos + 1] = 32; pos = pos + 2; }
-                    pos = Insert.WriteQuoted(buf, bp, pos, p, keys[i]);
+                    pos = Insert.WriteQuoted(buf, pos, p, keys[i]);
                 }
-                NativeMemory.Copy(bp + (nint)pos, (nint)") DO NOTHING", 12);
+                Buffer.CopyString(") DO NOTHING", 0, buf, pos, 12);
                 pos = pos + 12;
             }
             return pos;
         }
 
         if (my) {
-            NativeMemory.Copy(bp + (nint)pos, (nint)" ON DUPLICATE KEY UPDATE ", 25);
+            Buffer.CopyString(" ON DUPLICATE KEY UPDATE ", 0, buf, pos, 25);
             pos = pos + 25;
         } else {
-            NativeMemory.Copy(bp + (nint)pos, (nint)" ON CONFLICT (", 14);
+            Buffer.CopyString(" ON CONFLICT (", 0, buf, pos, 14);
             pos = pos + 14;
             for (int i = 0; i < keys.Count; i = i + 1) {
                 if (i > 0) { buf[pos] = 44; buf[pos + 1] = 32; pos = pos + 2; }
-                pos = Insert.WriteQuoted(buf, bp, pos, p, keys[i]);
+                pos = Insert.WriteQuoted(buf, pos, p, keys[i]);
             }
-            NativeMemory.Copy(bp + (nint)pos, (nint)") DO UPDATE SET ", 16);
+            Buffer.CopyString(") DO UPDATE SET ", 0, buf, pos, 16);
             pos = pos + 16;
         }
 
@@ -304,72 +304,72 @@ public class Insert {
             string col = this.meta.Cols[i].Col;
             if (n > 0) { buf[pos] = 44; buf[pos + 1] = 32; pos = pos + 2; }
             int qStart = pos;
-            pos = Insert.WriteQuoted(buf, bp, pos, p, col);
+            pos = Insert.WriteQuoted(buf, pos, p, col);
             int qLen = pos - qStart;
             buf[pos] = 32; buf[pos + 1] = 61; buf[pos + 2] = 32;
             pos = pos + 3;
             if (md == 0) {
                 if (my) {
-                    NativeMemory.Copy(bp + (nint)pos, (nint)"VALUES(", 7);
+                    Buffer.CopyString("VALUES(", 0, buf, pos, 7);
                     pos = pos + 7;
-                    NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                    Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                     pos = pos + qLen;
                     buf[pos] = 41; pos = pos + 1;
                 } else {
-                    NativeMemory.Copy(bp + (nint)pos, (nint)"excluded.", 9);
+                    Buffer.CopyString("excluded.", 0, buf, pos, 9);
                     pos = pos + 9;
-                    NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                    Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                     pos = pos + qLen;
                 }
             } else if (md == 1) {
                 if (pg) {
-                    pos = Insert.WriteQuoted(buf, bp, pos, p, this.tbl);
+                    pos = Insert.WriteQuoted(buf, pos, p, this.tbl);
                     buf[pos] = 46; pos = pos + 1;
                 }
-                NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                 pos = pos + qLen;
                 if (my) {
-                    NativeMemory.Copy(bp + (nint)pos, (nint)" + VALUES(", 10);
+                    Buffer.CopyString(" + VALUES(", 0, buf, pos, 10);
                     pos = pos + 10;
-                    NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                    Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                     pos = pos + qLen;
                     buf[pos] = 41; pos = pos + 1;
                 } else {
-                    NativeMemory.Copy(bp + (nint)pos, (nint)" + excluded.", 12);
+                    Buffer.CopyString(" + excluded.", 0, buf, pos, 12);
                     pos = pos + 12;
-                    NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                    Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                     pos = pos + qLen;
                 }
             } else {
                 if (md == 2) {
                     if (isSqlite) {
-                        NativeMemory.Copy(bp + (nint)pos, (nint)"max(", 4); pos = pos + 4;
+                        Buffer.CopyString("max(", 0, buf, pos, 4); pos = pos + 4;
                     } else {
-                        NativeMemory.Copy(bp + (nint)pos, (nint)"GREATEST(", 9); pos = pos + 9;
+                        Buffer.CopyString("GREATEST(", 0, buf, pos, 9); pos = pos + 9;
                     }
                 } else {
                     if (isSqlite) {
-                        NativeMemory.Copy(bp + (nint)pos, (nint)"min(", 4); pos = pos + 4;
+                        Buffer.CopyString("min(", 0, buf, pos, 4); pos = pos + 4;
                     } else {
-                        NativeMemory.Copy(bp + (nint)pos, (nint)"LEAST(", 6); pos = pos + 6;
+                        Buffer.CopyString("LEAST(", 0, buf, pos, 6); pos = pos + 6;
                     }
                 }
                 if (pg) {
-                    pos = Insert.WriteQuoted(buf, bp, pos, p, this.tbl);
+                    pos = Insert.WriteQuoted(buf, pos, p, this.tbl);
                     buf[pos] = 46; pos = pos + 1;
                 }
-                NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                 pos = pos + qLen;
                 if (my) {
-                    NativeMemory.Copy(bp + (nint)pos, (nint)", VALUES(", 9);
+                    Buffer.CopyString(", VALUES(", 0, buf, pos, 9);
                     pos = pos + 9;
-                    NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                    Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                     pos = pos + qLen;
                     buf[pos] = 41; buf[pos + 1] = 41; pos = pos + 2;
                 } else {
-                    NativeMemory.Copy(bp + (nint)pos, (nint)", excluded.", 11);
+                    Buffer.CopyString(", excluded.", 0, buf, pos, 11);
                     pos = pos + 11;
-                    NativeMemory.Copy(bp + (nint)pos, bp + (nint)qStart, qLen);
+                    Buffer.BlockCopy(buf, qStart, buf, pos, qLen);
                     pos = pos + qLen;
                     buf[pos] = 41; pos = pos + 1;
                 }
@@ -379,13 +379,13 @@ public class Insert {
         return pos;
     }
 
-    private static int WriteValueTuples(byte[] buf, nint bp, int pos, int colCount, int rowCount) {
+    private static int WriteValueTuples(byte[] buf, int pos, int colCount, int rowCount) {
         if (rowCount <= 0) { return pos; }
         int tupleLen = colCount <= 0 ? 6 : (colCount * 3);
         int startPos = pos;
         buf[pos] = 40; pos = pos + 1;
         if (colCount <= 0) {
-            NativeMemory.Copy(bp + (nint)pos, (nint)"NULL", 4);
+            Buffer.CopyString("NULL", 0, buf, pos, 4);
             pos = pos + 4;
         } else {
             buf[pos] = 63; pos = pos + 1;
@@ -400,7 +400,7 @@ public class Insert {
             int unitStart = pos;
             int unitLen = tupleLen + 2;
             buf[pos] = 44; buf[pos + 1] = 32;
-            NativeMemory.Copy(bp + (nint)(pos + 2), bp + (nint)startPos, tupleLen);
+            Buffer.BlockCopy(buf, startPos, buf, (pos + 2), tupleLen);
             pos = pos + unitLen;
 
             int built = 1;
@@ -408,7 +408,7 @@ public class Insert {
             while (rem > 0) {
                 int take = built < rem ? built : rem;
                 int bytes = take * unitLen;
-                NativeMemory.Copy(bp + (nint)pos, bp + (nint)unitStart, bytes);
+                Buffer.BlockCopy(buf, unitStart, buf, pos, bytes);
                 pos = pos + bytes;
                 built = built + take;
                 rem = rem - take;
@@ -437,9 +437,8 @@ public class Insert {
         int len = this.MeasureConflict(p, out keys, out modes, out updateCount);
         if (len <= 0) { return ""; }
         byte[] buf = new byte[len];
-        nint bp = (nint)buf;
-        this.WriteConflict(buf, bp, 0, p, keys, modes, updateCount);
-        return NativeMemory.GetString(bp, 0, len);
+        this.WriteConflict(buf, 0, p, keys, modes, updateCount);
+        return Buffer.GetString(buf, 0, len);
     }
 
     public string Sql() { return this.sql; }
@@ -543,22 +542,21 @@ public class Insert {
         if (totalLen64 > 2147483647L) { throw new ArgumentException("INSERT SQL buffer size overflow"); }
         int totalLen = (int)totalLen64;
         byte[] buf = new byte[totalLen];
-        nint bp = (nint)buf;
-        NativeMemory.Copy(bp, (nint)"INSERT INTO ", 12);
+        Buffer.CopyString("INSERT INTO ", 0, buf, 0, 12);
         int pos = 12;
-        pos = Insert.WriteQuoted(buf, bp, pos, p, this.tbl);
+        pos = Insert.WriteQuoted(buf, pos, p, this.tbl);
         buf[pos] = 32; buf[pos + 1] = 40; pos = pos + 2;
         for (int c = 0; c < colCount; c = c + 1) {
             if (c > 0) { buf[pos] = 44; buf[pos + 1] = 32; pos = pos + 2; }
-            pos = Insert.WriteQuoted(buf, bp, pos, p, colNames[c]);
+            pos = Insert.WriteQuoted(buf, pos, p, colNames[c]);
         }
-        NativeMemory.Copy(bp + (nint)pos, (nint)") VALUES ", 9);
+        Buffer.CopyString(") VALUES ", 0, buf, pos, 9);
         pos = pos + 9;
-        pos = Insert.WriteValueTuples(buf, bp, pos, colCount, count);
+        pos = Insert.WriteValueTuples(buf, pos, colCount, count);
         if (confLen > 0) {
-            pos = this.WriteConflict(buf, bp, pos, p, confKeys, confModes, confUpdates);
+            pos = this.WriteConflict(buf, pos, p, confKeys, confModes, confUpdates);
         }
-        return NativeMemory.GetString(bp, 0, pos);
+        return Buffer.GetString(buf, 0, pos);
     }
 
     private static int SafeBatchRows(int p, int width) {

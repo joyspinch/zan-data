@@ -328,7 +328,7 @@ public class ZanDbProtocol {
         frame[1] = (byte)((length >> 16) & 255);
         frame[2] = (byte)((length >> 8) & 255);
         frame[3] = (byte)(length & 255);
-        NativeMemory.Copy((nint)frame + (nint)4, (nint)text, length);
+        Buffer.CopyString(text, 0, frame, 4, length);
         ZanDbIoLease lease = new ZanDbIoLease(client, timeoutMs, cancellation);
         try {
             await ZanDbProtocol.WriteExact(client, frame, total);

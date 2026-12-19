@@ -247,7 +247,7 @@ public class SegmentFile {
                     if (reuse == null) { b.Free(); }
                     return null;
                 }
-                if (NativeMemory.Crc32(b.Raw() + (nint)boffL, blen) != this.entries[i].crc) {
+                if (b.Crc32((int)boffL, blen) != this.entries[i].crc) {
                     lock (this.syncLock) { this.lastError = "segment block corrupt"; }
                     if (reuse == null) { b.Free(); }
                     return null;
@@ -402,7 +402,6 @@ public class SegmentFile {
         int pos = b.rpos;
         if (pos >= lim) { return 0; }
         Span<byte> sp = new Span<byte>(bufPtr, lim);
-        nint keyPtr = (nint)key;
         int kLen = key.Length;
         int keyFirst = kLen > 0 ? (key[0] & 255) : -1;
         while (pos < lim) {
@@ -465,7 +464,10 @@ public class SegmentFile {
                 if (r0 != keyFirst) {
                     cmp = r0 - keyFirst;
                 } else if (minLen > 1) {
-                    cmp = NativeMemory.Compare(bufPtr + (nint)(keyOff + 1), keyPtr + (nint)1, minLen - 1);
+                    for (int j = 1; j < minLen; j = j + 1) {
+                        int diff = (sp[keyOff + j] & 255) - (key[j] & 255);
+                        if (diff != 0) { cmp = diff; break; }
+                    }
                 }
             }
             if (cmp == 0) {
@@ -474,7 +476,7 @@ public class SegmentFile {
             if (cmp == 0) {
                 b.rpos = pos;
                 if (rop == 2) { return 2; }
-                val = NativeMemory.GetString(bufPtr, valOff, valLen);
+                val = b.Str(valOff, valLen);
                 return 1;
             }
             if (cmp > 0) {
@@ -494,7 +496,6 @@ public class SegmentFile {
         int pos = 0;
         if (lim <= 0) { return 0; }
         Span<byte> sp = new Span<byte>(bufPtr, lim);
-        nint keyPtr = (nint)key;
         int kLen = key.Length;
         int keyFirst = kLen > 0 ? (key[0] & 255) : -1;
         while (pos < lim) {
@@ -556,7 +557,10 @@ public class SegmentFile {
                 if (r0 != keyFirst) {
                     cmp = r0 - keyFirst;
                 } else if (minLen > 1) {
-                    cmp = NativeMemory.Compare(bufPtr + (nint)(keyOff + 1), keyPtr + (nint)1, minLen - 1);
+                    for (int j = 1; j < minLen; j = j + 1) {
+                        int diff = (sp[keyOff + j] & 255) - (key[j] & 255);
+                        if (diff != 0) { cmp = diff; break; }
+                    }
                 }
             }
             if (cmp == 0) {
@@ -564,7 +568,7 @@ public class SegmentFile {
             }
             if (cmp == 0) {
                 if (rop == 2) { return 2; }
-                val = NativeMemory.GetString(bufPtr, valOff, valLen);
+                val = b.Str(valOff, valLen);
                 return 1;
             }
             if (cmp > 0) {

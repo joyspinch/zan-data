@@ -20,7 +20,10 @@ public partial class PageFile {
         int code = more ? n + 131072 : n;
         // 空哨兵用一个固定字节，避免依赖平台对零长 GCM 缓冲区的行为。
         byte[] data = new byte[n == 0 ? 1 : n];
-        if (n > 0) { NativeMemory.Copy((nint)data, raw, n); }
+        if (n > 0) {
+            Span<byte> srcSp = new Span<byte>(raw, n);
+            for (int k = 0; k < n; k = k + 1) { data[k] = srcSp[k]; }
+        }
         byte[] body = this.cipher.Encrypt(this.WalAad(offset, code), data);
         ByteBuffer record = ByteBuffer.Alloc(body.Length + 8);
         try {
@@ -112,7 +115,8 @@ public partial class PageFile {
             int from = (int)(offset - start);
             int n = data.Length - from;
             if (n > count - done) { n = count - done; }
-            NativeMemory.Copy(raw + (nint)done, (nint)data + (nint)from, n);
+            Span<byte> dstSp = new Span<byte>(raw + (nint)done, n);
+            for (int k = 0; k < n; k = k + 1) { dstSp[k] = data[from + k]; }
             done = done + n; offset = offset + n; lo = lo + 1;
         }
         return done;

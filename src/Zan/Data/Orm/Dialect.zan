@@ -36,23 +36,30 @@ public class Dialect {
         return true;
     }
 
-    private static int QuotedSegmentLen(string ident, nint ip, int start, int end, int openCh, int closeCh) {
+    private static int FindByte(string s, int start, int end, int ch) {
+        for (int i = start; i < end; i = i + 1) {
+            if ((s[i] & 255) == ch) { return i; }
+        }
+        return -1;
+    }
+
+    private static int QuotedSegmentLen(string ident, int start, int end, int openCh, int closeCh) {
         int len = end - start;
         if (len == 0) { return 0; }
         if (len == 1 && (ident[start] & 255) == 42) { return 1; }
         if (Dialect.IsAlreadyQuotedSlice(ident, start, end, openCh, closeCh)) { return len; }
         int extra = 0;
-        int pos = NativeMemory.Find(ip, start, closeCh, len);
+        int pos = Dialect.FindByte(ident, start, end, closeCh);
         while (pos >= 0 && pos < end) {
             extra = extra + 1;
             int next = pos + 1;
-            pos = next < end ? NativeMemory.Find(ip, next, closeCh, end - next) : -1;
+            pos = next < end ? Dialect.FindByte(ident, next, end, closeCh) : -1;
         }
         return len + 2 + extra;
     }
 
-    private static int WriteQuotedSegment(string ident, nint ip, int start, int end,
-            byte[] bspan, nint bp, int dst, int openCh, int closeCh) {
+    private static int WriteQuotedSegment(string ident, int start, int end,
+            byte[] bspan, int dst, int openCh, int closeCh) {
         int len = end - start;
         if (len == 0) { return dst; }
         if (len == 1 && (ident[start] & 255) == 42) {
@@ -60,28 +67,28 @@ public class Dialect {
             return dst + 1;
         }
         if (Dialect.IsAlreadyQuotedSlice(ident, start, end, openCh, closeCh)) {
-            NativeMemory.Copy(bp + (nint)dst, ip + (nint)start, len);
+            Buffer.CopyString(ident, start, bspan, dst, len);
             return dst + len;
         }
         bspan[dst] = (byte)openCh;
         dst = dst + 1;
         int cur = start;
-        int hit = NativeMemory.Find(ip, cur, closeCh, end - cur);
+        int hit = Dialect.FindByte(ident, cur, end, closeCh);
         while (hit >= 0 && hit < end) {
             int run = hit - cur;
             if (run > 0) {
-                NativeMemory.Copy(bp + (nint)dst, ip + (nint)cur, run);
+                Buffer.CopyString(ident, cur, bspan, dst, run);
                 dst = dst + run;
             }
             bspan[dst] = (byte)closeCh;
             bspan[dst + 1] = (byte)closeCh;
             dst = dst + 2;
             cur = hit + 1;
-            hit = cur < end ? NativeMemory.Find(ip, cur, closeCh, end - cur) : -1;
+            hit = cur < end ? Dialect.FindByte(ident, cur, end, closeCh) : -1;
         }
         int rem = end - cur;
         if (rem > 0) {
-            NativeMemory.Copy(bp + (nint)dst, ip + (nint)cur, rem);
+            Buffer.CopyString(ident, cur, bspan, dst, rem);
             dst = dst + rem;
         }
         bspan[dst] = (byte)closeCh;
@@ -112,24 +119,21 @@ public class Dialect {
 
         if (Dialect.IsAlreadyQuotedSlice(ident, 0, len, openCh, closeCh)) { return ident; }
 
-        nint ip = (nint)ident;
-        int firstDot = NativeMemory.Find(ip, 0, 46, len);
+        int firstDot = Dialect.FindByte(ident, 0, len, 46);
         if (firstDot < 0) {
             // 单段快路径（零 Split / Replace / 二次拼接）。
-            int hit = NativeMemory.Find(ip, 0, closeCh, len);
+            int hit = Dialect.FindByte(ident, 0, len, closeCh);
             if (hit < 0) {
                 byte[] buf = new byte[len + 2];
-                nint bp = (nint)buf;
                 buf[0] = (byte)openCh;
-                NativeMemory.Copy(bp + (nint)1, ip, len);
+                Buffer.CopyString(ident, 0, buf, 1, len);
                 buf[len + 1] = (byte)closeCh;
-                return NativeMemory.GetString(bp, 0, len + 2);
+                return Buffer.GetString(buf, 0, len + 2);
             }
-            int total = Dialect.QuotedSegmentLen(ident, ip, 0, len, openCh, closeCh);
+            int total = Dialect.QuotedSegmentLen(ident, 0, len, openCh, closeCh);
             byte[] buf2 = new byte[total];
-            nint bp2 = (nint)buf2;
-            Dialect.WriteQuotedSegment(ident, ip, 0, len, buf2, bp2, 0, openCh, closeCh);
-            return NativeMemory.GetString(bp2, 0, total);
+            Dialect.WriteQuotedSegment(ident, 0, len, buf2, 0, openCh, closeCh);
+            return Buffer.GetString(buf2, 0, total);
         }
 
         // 含 '.' 多段标识符：两遍精确单缓冲直写（零 Split/List/StringBuilder）。
@@ -138,27 +142,26 @@ public class Dialect {
         int dot = firstDot;
         while (true) {
             int segEnd = dot >= 0 ? dot : len;
-            totalDot = totalDot + Dialect.QuotedSegmentLen(ident, ip, s, segEnd, openCh, closeCh);
+            totalDot = totalDot + Dialect.QuotedSegmentLen(ident, s, segEnd, openCh, closeCh);
             if (dot < 0) { break; }
             totalDot = totalDot + 1;
             s = dot + 1;
-            dot = s < len ? NativeMemory.Find(ip, s, 46, len - s) : -1;
+            dot = s < len ? Dialect.FindByte(ident, s, len, 46) : -1;
         }
         byte[] outBuf = new byte[totalDot];
-        nint obp = (nint)outBuf;
         int dst = 0;
         s = 0;
         dot = firstDot;
         while (true) {
             int segEnd = dot >= 0 ? dot : len;
-            dst = Dialect.WriteQuotedSegment(ident, ip, s, segEnd, outBuf, obp, dst, openCh, closeCh);
+            dst = Dialect.WriteQuotedSegment(ident, s, segEnd, outBuf, dst, openCh, closeCh);
             if (dot < 0) { break; }
             outBuf[dst] = (byte)46;
             dst = dst + 1;
             s = dot + 1;
-            dot = s < len ? NativeMemory.Find(ip, s, 46, len - s) : -1;
+            dot = s < len ? Dialect.FindByte(ident, s, len, 46) : -1;
         }
-        return NativeMemory.GetString(obp, 0, totalDot);
+        return Buffer.GetString(outBuf, 0, totalDot);
     }
 
     // `?, ?, ?` —— n 个占位符（n 为 0 时是 NULL）。
@@ -176,7 +179,7 @@ public class Dialect {
             buf[p + 2] = (byte)63;
             p = p + 3;
         }
-        return NativeMemory.GetString((nint)buf, 0, total);
+        return Buffer.GetString(buf, 0, total);
     }
 
     // 列表是否包含某值。
@@ -195,8 +198,7 @@ public class Dialect {
     public static string Unalias(string f) {
         if (f == null || f.Length < 2) { return f == null ? "" : f; }
         int n = f.Length;
-        nint fp = (nint)f;
-        if (NativeMemory.Find(fp, 0, 46, n) < 0) { return f; }
+        if (Dialect.FindByte(f, 0, n, 46) < 0) { return f; }
         StringBuilder sb = null;
         bool inStr = false;
         int segStart = 0;
@@ -229,7 +231,7 @@ public class Dialect {
                 if (!prevIdent) {
                     if (sb == null) { sb = new StringBuilder(n); }
                     if (i > segStart) {
-                        sb.Append(new StringView(fp + (nint)segStart, i - segStart));
+                        sb.Append(f.Substring(segStart, i - segStart));
                     }
                     i = i + 2;
                     segStart = i;
@@ -240,7 +242,7 @@ public class Dialect {
         }
         if (sb == null) { return f; }
         if (n > segStart) {
-            sb.Append(new StringView(fp + (nint)segStart, n - segStart));
+            sb.Append(f.Substring(segStart, n - segStart));
         }
         return sb.ToString();
     }

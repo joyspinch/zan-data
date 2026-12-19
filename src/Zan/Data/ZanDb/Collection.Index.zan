@@ -243,7 +243,7 @@ public partial class Collection {
                 while (hit != 0) {
                     long off = (long)(hit - vp);
                     if (off + val.Length <= valLen
-                    && NativeMemory.Compare(hit, val, val.Length) == 0) {
+                    && Collection.PtrEqualsStr(hit, val, val.Length)) {
                         present = true;
                         break;
                     }

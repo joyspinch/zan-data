@@ -739,7 +739,7 @@ public partial class RecordTable {
                 if (!b.CanRead(1)) { return false; }
                 int nlen = b.ReadU8();
                 if (!b.CanRead(nlen + (ver == IDX_VERSION ? 5 : 4))) { return false; }
-                string colName = nlen > 0 ? NativeMemory.GetString(b.data, b.rpos, nlen) : "";
+                string colName = nlen > 0 ? b.Str(b.rpos, nlen) : "";
                 b.SeekRead(b.rpos + nlen);
 
                 if (ver == IDX_VERSION) {
@@ -756,7 +756,7 @@ public partial class RecordTable {
                             if (!b.CanRead(1)) { return false; }
                             int plen = b.ReadU8();
                             if (!b.CanRead(plen)) { return false; }
-                            string pn = plen > 0 ? NativeMemory.GetString(b.data, b.rpos, plen) : "";
+                            string pn = plen > 0 ? b.Str(b.rpos, plen) : "";
                             b.SeekRead(b.rpos + plen);
                             parts.Add(pn);
                         }
@@ -777,7 +777,7 @@ public partial class RecordTable {
                     if (!b.CanRead(2)) { return false; }
                     int klen = b.ReadU16();
                     if (!b.CanRead(klen + 4)) { return false; }
-                    string key = klen > 0 ? NativeMemory.GetString(b.data, b.rpos, klen) : "";
+                    string key = klen > 0 ? b.Str(b.rpos, klen) : "";
                     b.SeekRead(b.rpos + klen);
 
                     long idCountL = b.ReadU32();
@@ -843,7 +843,7 @@ public partial class RecordTable {
                 if (!b.CanRead(1)) { return; }
                 int nlen = b.ReadU8();
                 if (!b.CanRead(nlen + (ver == IDX_VERSION ? 5 : 4))) { return; }
-                string colName = nlen > 0 ? NativeMemory.GetString(b.data, b.rpos, nlen) : "";
+                string colName = nlen > 0 ? b.Str(b.rpos, nlen) : "";
                 b.SeekRead(b.rpos + nlen);
                 bool isUnique = false;
                 List<string> compParts = null;
@@ -859,7 +859,7 @@ public partial class RecordTable {
                             if (!b.CanRead(1)) { return; }
                             int plen = b.ReadU8();
                             if (!b.CanRead(plen)) { return; }
-                            string pn = plen > 0 ? NativeMemory.GetString(b.data, b.rpos, plen) : "";
+                            string pn = plen > 0 ? b.Str(b.rpos, plen) : "";
                             b.SeekRead(b.rpos + plen);
                             compParts.Add(pn);
                         }
@@ -976,7 +976,7 @@ public partial class RecordTable {
                         if (r.varStrs != null && r.varStrs.Count > 0) { r.varStrs.Clear(); }
                         if (r.blobs != null && r.blobs.Count > 0) { r.blobs.Clear(); }
                     }
-                    NativeMemory.Copy((nint)r.data, chunkPtr + (nint)rowOff, rbytes);
+                    Buffer.BlockCopy(chunk, rowOff, r.data, 0, rbytes);
                     bool cont = visitor(curId, r);
                     if (!cont) { return; }
                     if (limit > 0) {

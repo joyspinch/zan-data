@@ -367,7 +367,7 @@ public class VectorTable : IDisposable {
 
     private static float[] CloneVector(float[] src) {
         float[] copy = new float[src.Length];
-        NativeMemory.Copy((nint)copy, (nint)src, src.Length * 4);
+        Array.Copy(src, 0, copy, 0, src.Length);
         return copy;
     }
 
@@ -552,7 +552,7 @@ public class VectorTable : IDisposable {
             if (idx >= 0 && idx < appCount && this.appendIds[idx] == id) {
                 float[] src = this.appendBuf[idx];
                 float[] copy = new float[src.Length];
-                NativeMemory.Copy((nint)copy, (nint)src, src.Length * 4);
+                Array.Copy(src, 0, copy, 0, src.Length);
                 return copy;
             }
         }
@@ -636,7 +636,7 @@ public class VectorTable : IDisposable {
                                 throw new IOException("failed to write vacuum vector row");
                             }
                             float[] copy = new float[dims];
-                            NativeMemory.Copy((nint)copy, (nint)scratchVec, bytesPerVec);
+                            Array.Copy(scratchVec, 0, copy, 0, dims);
                             newIndex.Add(newId, copy);
                             newId = newId + 1;
                         }
