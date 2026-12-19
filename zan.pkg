@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "Data access for Zan: the Zan.Data connection/pool core, the Zan.Data.ORM (ZanSql codegen ORM with bidirectional navigation — Include for parent joins, Children/ChildrenOf for the derived reverse relation — and transaction savepoints), native-wire drivers for MySql/Postgres/SqlServer/Sqlite/Firebird/TDengine/ODBC, Redis client, BM25 full-text search and tokenizer (Zan.Data.Search), the embedded ZanDb document store, and Xlsx reading"
 author = "Zan Team"
 license = "MIT"
-capabilities = ["File", "Native", "Net", "Process"]
+capabilities = ["File", "Native", "Net"]
 
 [dependencies]
 Zan.IO = { version = "^1.0.0", source = "github:joyspinch/zan-io#main" }
