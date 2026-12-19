@@ -288,7 +288,11 @@ public class ZanDbProtocol {
                     throw new ZanDbRequestException("invalid_request", "Frame must contain valid UTF-8 without literal NUL.");
                 }
                 string raw = body.ToStr(0, length);
-                result = JsonValue.Parse(raw);
+                try {
+                    result = JsonValue.Parse(raw);
+                } catch (Exception _ex) {
+                    throw new ZanDbRequestException("invalid_request", "Frame must contain valid JSON.");
+                }
                 if (result == null || !result.IsObject()) { throw new ZanDbRequestException("invalid_request", "Frame must contain a JSON object."); }
             }
         } finally {
