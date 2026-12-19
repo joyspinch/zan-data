@@ -431,6 +431,10 @@ public partial class RecordTable {
         if (!File.Exists(filePath)) {
             throw new IOException("JSONL file not found: " + filePath);
         }
+        long fileSize = File.GetSize64(filePath);
+        if (fileSize < 0 || fileSize > 134217728L) {
+            throw new IOException("JSONL file exceeds 128 MiB limit");
+        }
         string content = File.ReadAllText(filePath);
         if (content == null || content.Length == 0) { return 0; }
         List<string> lines = content.Split("\n");
@@ -440,7 +444,12 @@ public partial class RecordTable {
         for (int li = 0; li < lines.Count; li = li + 1) {
             string line = lines[li].Trim();
             if (line.Length == 0) { continue; }
-            JsonValue obj = JsonValue.Parse(line);
+            JsonValue obj = null;
+            try {
+                obj = JsonValue.Parse(line);
+            } catch (Exception _ex) {
+                throw new ArgumentException("invalid JSONL object at line " + Convert.ToString(li + 1));
+            }
             if (obj == null || !obj.IsObject()) {
                 throw new ArgumentException("invalid JSONL object at line " + Convert.ToString(li + 1));
             }

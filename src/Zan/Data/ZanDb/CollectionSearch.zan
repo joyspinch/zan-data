@@ -31,6 +31,19 @@ public class CollectionSearch {
         }
     }
 
+    private static JsonValue ParseMetaJson(string raw, string errMsg) {
+        if (raw == null || raw.Length == 0) { throw new IOException(errMsg); }
+        try {
+            JsonValue v = JsonValue.Parse(raw);
+            if (v == null) { throw new IOException(errMsg); }
+            return v;
+        } catch (IOException ioEx) {
+            throw ioEx;
+        } catch (Exception _ex) {
+            throw new IOException(errMsg);
+        }
+    }
+
     public static JsonValue Member(JsonValue value, string key) {
         if (value == null) { return JsonValue.NewNull(); }
         JsonValue v = value.Get(key);
@@ -147,7 +160,7 @@ public class CollectionSearch {
             if (body == this.catalogBody) { return this.catalog; }
             List<JsonValue> defs = new List<JsonValue>();
             if (body.Length > 0) {
-                JsonValue list = JsonValue.Parse(body);
+                JsonValue list = CollectionSearch.ParseMetaJson(body, "invalid search catalog");
                 if (list == null || !list.IsArray()) { throw new IOException("invalid search catalog"); }
                 for (int i = 0; i < list.Count(); i = i + 1) {
                     JsonValue def = list.At(i);
@@ -278,7 +291,7 @@ public class CollectionSearch {
         string defKey = DefinitionKey(kind, field);
         string oldBody = this.kv.Get(defKey);
         if (oldBody.Length > 0) {
-            JsonValue oldDef = JsonValue.Parse(oldBody);
+            JsonValue oldDef = CollectionSearch.ParseMetaJson(oldBody, "invalid search index definition");
             CollectionSearch.CheckDefinition(oldDef);
             JsonValue previous = oldDef.Get("options");
             if (previous == null) { previous = JsonValue.NewNull(); }
@@ -438,7 +451,7 @@ public class CollectionSearch {
         CollectionSearch.CheckField(field);
         string defBody = this.kv.Get(DefinitionKey(kind, field));
         if (defBody.Length == 0) { throw new InvalidOperationException("search index does not exist: " + field); }
-        JsonValue def = JsonValue.Parse(defBody);
+        JsonValue def = CollectionSearch.ParseMetaJson(defBody, "invalid search index definition");
         CollectionSearch.CheckDefinition(def);
         JsonValue config = def.Get("options");
         string generation = def.Str("generation", "");
@@ -455,7 +468,7 @@ public class CollectionSearch {
             if (snapshotBody.Length == 0) { throw new IOException("missing search checkpoint; rebuild required"); }
             state = new CollectionSearchState(field, kind, defBody, generation);
             state.checkpoint = snapshotBody;
-            JsonValue snapshot = JsonValue.Parse(snapshotBody);
+            JsonValue snapshot = CollectionSearch.ParseMetaJson(snapshotBody, "invalid search checkpoint");
             long format = CollectionSearch.Number(snapshot, "format");
             if ((format != 1 && format != 2)
             || snapshot.Str("definition", "") != defBody) {
@@ -496,7 +509,7 @@ public class CollectionSearch {
                 for (int i = 0; i < (int)rowCount; i = i + 1) {
                     string row = this.kv.Get(ip + "snap:" + snapshotGeneration + ":" + Collection.PadId(i));
                     if (row.Length == 0) { throw new IOException("incomplete search checkpoint"); }
-                    rows.Append(JsonValue.Parse(row));
+                    rows.Append(CollectionSearch.ParseMetaJson(row, "invalid search checkpoint row"));
                 }
                 root.Set(kind == "text" ? "docs" : "nodes", rows);
                 if (kind == "text") {

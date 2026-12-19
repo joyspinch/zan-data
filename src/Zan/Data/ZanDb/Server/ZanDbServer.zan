@@ -578,7 +578,13 @@ public partial class ZanDbServer {
             string fingerprint = ZanDbProtocol.Fingerprint(request);
             string recorded = this.db.Kv().Get(key);
             if (recorded.Length > 0) {
-                JsonValue previous = JsonValue.Parse(recorded);
+                JsonValue previous = null;
+                try {
+                    previous = JsonValue.Parse(recorded);
+                } catch (Exception _ex) {
+                    throw new IOException("Invalid persistent ZanDB request record.");
+                }
+                if (previous == null || !previous.IsObject()) { throw new IOException("Invalid persistent ZanDB request record."); }
                 if (ZanDbProtocol.RequireString(previous, "fingerprint") != fingerprint) {
                     throw new ZanDbRequestException("id_conflict", "This client/request id is already bound to another request.");
                 }
