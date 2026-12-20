@@ -149,9 +149,20 @@ public class TextTokenizer {
         AcceptWord(word);
     }
 
+    public const long MaxDictionaryBytes = 67108864L; // 64 MiB
+
     public int LoadDictionary(string path) {
         if (path == null || path.Length == 0) { return 0; }
-        return ReadDictionary(File.ReadAllText(path));
+        try {
+            if (File.zan_embed_has(path) == 0) {
+                if (!File.Exists(path)) { return 0; }
+                long sz = File.GetSize64(path);
+                if (sz < 0L || sz > TextTokenizer.MaxDictionaryBytes) { return 0; }
+            }
+            return ReadDictionary(File.ReadAllText(path));
+        } catch (Exception) {
+            return 0;
+        }
     }
 
     private static int IntDecLen(int v) {
