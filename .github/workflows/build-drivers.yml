@@ -1,0 +1,181 @@
+name: build-drivers
+
+# Builds missing SQLite 3.46.1 native driver binaries owned by zan-data:
+#   - win-arm64: static/libsqlite3.a (requires vars.LLVM_MINGW_URL)
+#   - wasm32:    static/libsqlite3.a (requires vars.WASI_SDK_URL)
+#   - ohos-x64 / ohos-arm64: libsqlite3.so + static/libsqlite3.a (requires vars.OHOS_SDK_URL)
+#
+# ios-arm64 links the system /usr/lib/libsqlite3.dylib and needs no bundled binary.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Target to build (all | win-arm64 | wasm32 | ohos-x64 | ohos-arm64)'
+        type: choice
+        options: [all, win-arm64, wasm32, ohos-x64, ohos-arm64]
+        default: all
+
+permissions:
+  contents: read
+
+env:
+  SQLITE_URL: 'https://sqlite.org/2024/sqlite-amalgamation-3460100.zip'
+  SQLITE_DIR: 'sqlite-amalgamation-3460100'
+
+jobs:
+  win-arm64-static:
+    if: inputs.target == 'all' || inputs.target == 'win-arm64'
+    runs-on: ubuntu-latest
+    env:
+      LLVM_MINGW_URL: ${{ vars.LLVM_MINGW_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check LLVM_MINGW_URL
+        id: check
+        run: |
+          if [ -z "${LLVM_MINGW_URL:-}" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Set repository variable LLVM_MINGW_URL to build win-arm64 static SQLite."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build SQLite static archive for win-arm64
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o llvm-mingw.tar.xz "$LLVM_MINGW_URL"
+          tar -xf llvm-mingw.tar.xz
+          MINGW="$PWD/$(ls -d llvm-mingw-*)"
+          export PATH="$MINGW/bin:$PATH"
+
+          curl -fsSL -o sq.zip "$SQLITE_URL"
+          unzip -q sq.zip
+          DEST="out/win-arm64/static"
+          mkdir -p "$DEST"
+
+          aarch64-w64-mingw32-clang -Os -DNDEBUG -ffunction-sections -fdata-sections \
+            -DSQLITE_ENABLE_JSON1 -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK \
+            -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_THREADSAFE=1 \
+            -c -o sqlite3.o "$SQLITE_DIR/sqlite3.c"
+          llvm-ar rcs "$DEST/libsqlite3.a" sqlite3.o
+          sha256sum "$DEST/libsqlite3.a" sq.zip > out/win-arm64/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          name: sqlite-driver-win-arm64
+          path: out/win-arm64
+          if-no-files-found: error
+
+  wasm32:
+    if: inputs.target == 'all' || inputs.target == 'wasm32'
+    runs-on: ubuntu-latest
+    env:
+      WASI_SDK_URL: ${{ vars.WASI_SDK_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check WASI_SDK_URL
+        id: check
+        run: |
+          if [ -z "${WASI_SDK_URL:-}" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Set repository variable WASI_SDK_URL to build wasm32 static SQLite."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build SQLite static archive for wasm32 (WASI)
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o wasi-sdk.tar.gz "$WASI_SDK_URL"
+          tar -xzf wasi-sdk.tar.gz
+          WASI_SDK="$PWD/$(ls -d wasi-sdk-*)"
+
+          curl -fsSL -o sq.zip "$SQLITE_URL"
+          unzip -q sq.zip
+          DEST="out/wasm32/static"
+          mkdir -p "$DEST"
+
+          "$WASI_SDK/bin/clang" --target=wasm32-wasi --sysroot="$WASI_SDK/share/wasi-sysroot" \
+            -Os -DNDEBUG -ffunction-sections -fdata-sections \
+            -DSQLITE_OS_UNIX=1 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_WAL=1 \
+            -DSQLITE_OMIT_LOAD_EXTENSION=1 -DSQLITE_OMIT_DEPRECATED=1 \
+            -DSQLITE_OMIT_SHARED_CACHE=1 -DSQLITE_OMIT_PROGRESS_CALLBACK=1 \
+            -DSQLITE_ENABLE_JSON1 -DSQLITE_DQS=0 \
+            -c -o sqlite3.o "$SQLITE_DIR/sqlite3.c"
+          "$WASI_SDK/bin/llvm-ar" rcs "$DEST/libsqlite3.a" sqlite3.o
+          printf 'static/libsqlite3.a\n' > out/wasm32/sqlite3.bundle
+          sha256sum "$DEST/libsqlite3.a" sq.zip > out/wasm32/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.check.outputs.enabled == 'true'
+        with:
+          name: sqlite-driver-wasm32
+          path: out/wasm32
+          if-no-files-found: error
+
+  ohos:
+    if: inputs.target == 'all' || inputs.target == 'ohos-x64' || inputs.target == 'ohos-arm64'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: ohos-x64,   triple: x86_64-linux-ohos }
+          - { rid: ohos-arm64, triple: aarch64-linux-ohos }
+    runs-on: ubuntu-latest
+    env:
+      OHOS_SDK_URL: ${{ vars.OHOS_SDK_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Check OHOS_SDK_URL
+        id: check
+        run: |
+          if [ -z "${OHOS_SDK_URL:-}" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Set repository variable OHOS_SDK_URL to build ${{ matrix.rid }} SQLite driver."
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build SQLite driver for ${{ matrix.rid }}
+        if: steps.check.outputs.enabled == 'true' && (inputs.target == 'all' || inputs.target == matrix.rid)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o ohos-sdk.tar.gz "$OHOS_SDK_URL"
+          mkdir -p ohos-sdk
+          tar -xzf ohos-sdk.tar.gz -C ohos-sdk
+          NATIVE_DIR="$(dirname "$(find ohos-sdk -path '*/native/llvm/bin/clang' | head -n 1)")/../.."
+          CLANG="$NATIVE_DIR/llvm/bin/clang"
+          AR="$NATIVE_DIR/llvm/bin/llvm-ar"
+          SYSROOT="$NATIVE_DIR/sysroot"
+
+          curl -fsSL -o sq.zip "$SQLITE_URL"
+          unzip -q sq.zip
+          DEST="out/${{ matrix.rid }}"
+          mkdir -p "$DEST/static"
+
+          "$CLANG" --target=${{ matrix.triple }} --sysroot="$SYSROOT" -O2 -fPIC -shared \
+            -Wl,-soname,libsqlite3.so \
+            -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_JSON1 -DSQLITE_ENABLE_RTREE \
+            -o "$DEST/libsqlite3.so" "$SQLITE_DIR/sqlite3.c" -ldl -lm
+          "$CLANG" --target=${{ matrix.triple }} --sysroot="$SYSROOT" -Os -DNDEBUG -fPIC \
+            -ffunction-sections -fdata-sections \
+            -DSQLITE_ENABLE_JSON1 -DSQLITE_OMIT_DEPRECATED -DSQLITE_OMIT_PROGRESS_CALLBACK \
+            -DSQLITE_OMIT_LOAD_EXTENSION \
+            -c -o sqlite3.o "$SQLITE_DIR/sqlite3.c"
+          "$AR" rcs "$DEST/static/libsqlite3.a" sqlite3.o
+          printf 'libsqlite3.so\n' > "$DEST/sqlite3.bundle"
+          sha256sum "$DEST/libsqlite3.so" "$DEST/static/libsqlite3.a" sq.zip > "$DEST/SHA256SUMS.txt"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.check.outputs.enabled == 'true' && (inputs.target == 'all' || inputs.target == matrix.rid)
+        with:
+          name: sqlite-driver-${{ matrix.rid }}
+          path: out/${{ matrix.rid }}
+          if-no-files-found: error
