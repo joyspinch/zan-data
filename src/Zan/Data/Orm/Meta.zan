@@ -59,9 +59,10 @@ public class Meta {
         while (attributes.MoveNext()) {
             if (attributes.Name != "Table" && attributes.Name != "TableAttribute") { continue; }
             while (attributes.MoveNextArgument()) {
-                string key = attributes.ArgumentName;
+                string key = attributes.ArgumentName ?? "";
                 if (attributes.ArgumentKind == 'S' && (key == "" || key == "Name" || key == "TableName")) {
-                    return attributes.ArgumentValue.Length > 0 ? attributes.ArgumentValue : type.Name;
+                    string val = attributes.ArgumentValue ?? "";
+                    return val.Length > 0 ? val : type.Name;
                 }
             }
             break;
@@ -166,17 +167,17 @@ public class Meta {
     public static void ReadIndexes(TypeInfo type, Meta meta) {
         AttributeReader attributes = new AttributeReader(type.GetDeclaredAttributeData());
         while (attributes.MoveNext()) {
-            string attrName = attributes.Name;
+            string attrName = attributes.Name ?? "";
             if (attrName != "Index" && attrName != "IndexAttribute") { continue; }
             string idxName = "";
             string fields = "";
             bool uniq = false;
             int pos = 0;
             while (attributes.MoveNextArgument()) {
-                string key = attributes.ArgumentName;
+                string key = attributes.ArgumentName ?? "";
                 if (attributes.ArgumentKind == 'S') {
-                    if (key == "Name" || (key == "" && pos == 0)) { idxName = attributes.ArgumentValue; }
-                    else if (key == "Fields" || key == "Columns" || (key == "" && pos == 1)) { fields = attributes.ArgumentValue; }
+                    if (key == "Name" || (key == "" && pos == 0)) { idxName = attributes.ArgumentValue ?? ""; }
+                    else if (key == "Fields" || key == "Columns" || (key == "" && pos == 1)) { fields = attributes.ArgumentValue ?? ""; }
                 } else if (attributes.ArgumentKind == 'B' && (key == "IsUnique" || key == "Unique" || key == "")) {
                     uniq = attributes.ArgumentValue == "true";
                 }

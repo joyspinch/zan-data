@@ -355,7 +355,7 @@ public class MySqlSyncConnection : IDbConnection {
                         obf[i] = (byte)(pb ^ (nonce[i % 20] & 255));
                         i = i + 1;
                     }
-                    byte[] seed = RandomNumberGenerator.GetBytes(20);
+                    byte[]? seed = RandomNumberGenerator.GetBytes(20);
                     if (seed == null) {
                         this.lastError = "secure RNG unavailable for full-auth";
                         return false;

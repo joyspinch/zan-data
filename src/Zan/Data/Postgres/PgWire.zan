@@ -394,7 +394,7 @@ public class PgWire {
 
     // SCRAM 客户端随机数：18 字节 CSPRNG → base64（24 字符）。
     internal static string clientNonce() {
-        byte[] raw = RandomNumberGenerator.GetBytes(18);
+        byte[]? raw = RandomNumberGenerator.GetBytes(18);
         if (raw == null) { return ""; }
         return Base64.Encode(raw.ToStr(0, 18), 18);
     }
