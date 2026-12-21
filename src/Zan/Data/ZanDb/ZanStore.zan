@@ -489,17 +489,17 @@ public partial class ZanStore {
     }
 
     public ByteBuffer BuildTxFrame() {
-        List<string> dk = this.txDel.Keys;
-        List<string> pk = this.txPut.Keys;
+        int delCount = this.txDel.Count;
+        int putCount = this.txPut.Count;
         long size = ZanStore.BATCH_HEADER_LEN;
-        for (int i = 0; i < dk.Count; i = i + 1) {
-            size = size + 1 + ZanStore.VarIntBytes(dk[i].Length) + dk[i].Length;
+        foreach (string dk in this.txDel) {
+            size = size + 1 + ZanStore.VarIntBytes(dk.Length) + dk.Length;
             if (size > LogFile.MAX_FRAME) { this.Fail("WAL batch exceeds maximum payload"); return null; }
         }
-        for (int i = 0; i < pk.Count; i = i + 1) {
+        foreach (string pk in this.txPut) {
             string v = "";
-            this.txPut.TryGetValue(pk[i], out v);
-            size = size + 1 + ZanStore.VarIntBytes(pk[i].Length) + pk[i].Length
+            this.txPut.TryGetValue(pk, out v);
+            size = size + 1 + ZanStore.VarIntBytes(pk.Length) + pk.Length
             + ZanStore.VarIntBytes(v.Length) + v.Length;
             if (size > LogFile.MAX_FRAME) { this.Fail("WAL batch exceeds maximum payload"); return null; }
         }
@@ -507,16 +507,16 @@ public partial class ZanStore {
         b.WriteU64(this.seq);
         b.WriteU8(3);
         b.WriteU32(ZanStore.BATCH_VERSION);
-        b.WriteU32((long)dk.Count + pk.Count);
-        for (int i = 0; i < dk.Count; i = i + 1) {
+        b.WriteU32((long)delCount + putCount);
+        foreach (string dk in this.txDel) {
             b.WriteU8(2);
-            b.WriteString(dk[i]);
+            b.WriteString(dk);
         }
-        for (int i = 0; i < pk.Count; i = i + 1) {
+        foreach (string pk in this.txPut) {
             string v = "";
-            this.txPut.TryGetValue(pk[i], out v);
+            this.txPut.TryGetValue(pk, out v);
             b.WriteU8(1);
-            b.WriteString(pk[i]);
+            b.WriteString(pk);
             b.WriteString(v);
         }
         return b;

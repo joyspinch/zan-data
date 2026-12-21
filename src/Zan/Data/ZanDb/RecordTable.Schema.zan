@@ -764,14 +764,14 @@ public partial class RecordTable {
                 finalRows[op.id] = op.row;
             }
         }
-        List<int> liveTxIds = finalRows.Keys;
         foreach (string idxName in this.uniqueIndexes) {
             Dictionary<string, List<int>> map = null;
             if (!this.indexes.TryGetValue(idxName, out map)) { continue; }
             HashSet<string> seenInTx = new HashSet<string>();
-            for (int rIdx = 0; rIdx < liveTxIds.Count; rIdx = rIdx + 1) {
-                int id = liveTxIds[rIdx];
-                string key = this.ExtractIndexKeyByNameLocked(finalRows[id], idxName);
+            foreach (int id in finalRows) {
+                RecordRow txRow = null;
+                if (!finalRows.TryGetValue(id, out txRow)) { continue; }
+                string key = this.ExtractIndexKeyByNameLocked(txRow, idxName);
                 if (key == null) { continue; }
                 if (!seenInTx.Add(key)) {
                     throw new InvalidOperationException("unique index violation on '" + idxName + "': duplicate key in transaction");
