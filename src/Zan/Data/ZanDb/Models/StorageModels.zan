@@ -1,10 +1,79 @@
+using System.IO;
+using System.Text;
+using System.Threading;
 using System;
+using Zan.Data.Search;
 using Zan.Json;
 using Zan.Net.Sockets;
 using Zan.Security.Cryptography;
-using System.Text;
-using System.Threading;
+
 namespace Zan.Data.ZanDb;
+
+public class CachePin {
+    public ByteBuffer buf;
+    public int pins;
+    public int size;
+
+    public CachePin(ByteBuffer buf, int size) {
+        this.buf = buf;
+        this.pins = 0;
+        this.size = size;
+    }
+}
+
+public class CollectionEntry {
+    public string name;
+    public Collection collection;
+
+    public CollectionEntry(string name, Collection collection) {
+        this.name = name != null ? name : "";
+        this.collection = collection;
+    }
+}
+
+public class CollectionSearchState {
+    public string field;
+    public string kind;
+    public string definition;
+    public string generation;
+    public string checkpoint;
+    public Bm25Index text;
+    public VectorIndex vector;
+    public VectorIndexOptions options;
+    public long applied;
+
+    public CollectionSearchState(string field, string kind, string definition, string generation) {
+        this.field = field;
+        this.kind = kind;
+        this.definition = definition;
+        this.generation = generation;
+        this.checkpoint = "";
+        this.applied = -1;
+    }
+}
+
+public class ZanDbIoLease {
+    public ZanDbIoState state;
+    public Timer timer;
+
+    public ZanDbIoLease(TcpClient client, int timeoutMs, CancellationToken cancellation) {
+        ZanDbIoState state = new ZanDbIoState(client, timeoutMs, cancellation);
+        this.state = state;
+        this.timer = new Timer(10, () => { state.Check(); });
+        if (!this.timer.Start()) {
+            state.Finish();
+            throw new IOException("Cannot start ZanDB frame deadline timer.");
+        }
+        state.Check();
+    }
+
+    public async void FinishAsync() {
+        this.state.Finish();
+        await this.timer.StopAsync();
+    }
+
+    public void ThrowIfAborted() { this.state.ThrowIfAborted(); }
+}
 
 public class ZanDbIoState {
     public object sync;

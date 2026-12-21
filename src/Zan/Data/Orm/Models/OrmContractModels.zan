@@ -1,0 +1,121 @@
+using System;
+using Zan.Data;
+
+namespace Zan.Data.Orm;
+
+public interface IZanSql : IDbExecutor, IDisposable {
+    // CodeFirst 结构同步模块。
+    CodeFirst CodeFirst();
+
+    // AOP 拦截模块。
+    AopProvider Aop();
+
+    // 创建独立的工作单元与事务。
+    IUnitOfWork CreateUnitOfWork();
+
+    // 异步创建独立的工作单元与事务（从连接池非阻塞借出连接并启动事务）。
+    async IUnitOfWork CreateUnitOfWorkAsync();
+
+    // 借出或打开一个底层数据库连接。
+    IDbConnection OpenConnection();
+
+    // 释放 ZanSql 占用的连接或池资源。
+    void Dispose();
+}
+
+public interface IUnitOfWork : IDbExecutor, IDisposable {
+    // 获取工作单元持有的底层连接。
+    IDbConnection GetConnection();
+    // 提交事务。
+    void Commit();
+    // 回滚事务。
+    void Rollback();
+    // 异步提交事务。
+    async bool CommitAsync();
+    // 异步回滚事务。
+    async bool RollbackAsync();
+    // 在事务内建立、回滚到（不销毁）或释放保存点。
+    void CreateSavepoint(string name);
+    void RollbackToSavepoint(string name);
+    void ReleaseSavepoint(string name);
+    async bool CreateSavepointAsync(string name);
+    async bool RollbackToSavepointAsync(string name);
+    async bool ReleaseSavepointAsync(string name);
+    // 释放连接并回滚未提交的事务。
+    void Dispose();
+}
+
+// 实体行的取值口：共享实现只按列元数据要值，不认识实体类型。
+// 反射读写字段只在「静态类型就是实体」的地方成立（`object` 接收者拿不回
+// 具体类型），所以按列元数据循环取值的那几行由编译期给每个实体发一份，
+// 实现这个接口；代码量与字段数无关，加字段只多一行元数据。
+// 参数绑定、SQL 构造、结果映射的规则仍只有共享实现这一份。
+public interface IRows {
+    // 待写入的行数。
+    int RowCount();
+
+    // 把第 row 行的 c 列按声明类型追加为一个参数。
+    void BindCol(int row, Col c, DbParams ps);
+}
+
+public class AopProvider {
+    public Action<AuditValueEventArgs> handler;
+    private object syncLock;
+
+    public AopProvider() {
+        this.handler = null;
+        this.syncLock = new object();
+    }
+
+    public void SetAuditValueHandler(Action<AuditValueEventArgs> handler) {
+        lock (this.syncLock) { this.handler = handler; }
+    }
+
+    public void Audit(AuditValueEventArgs e) {
+        if (e == null) { return; }
+        Action<AuditValueEventArgs> h = null;
+        lock (this.syncLock) { h = this.handler; }
+        if (h != null) {
+            h(e);
+        }
+    }
+}
+
+public class AuditValueEventArgs {
+    public string table;
+    public string column;
+    public object val;
+    public bool isInsert;
+
+    public AuditValueEventArgs(string table, string column, object val, bool isInsert) {
+        this.table = table;
+        this.column = column;
+        this.val = val;
+        this.isInsert = isInsert;
+    }
+
+    public string Table { get { return this.table; } }
+    public string Column { get { return this.column; } }
+    public object Value { get { return this.val; } set { this.val = value; } }
+    public bool IsInsert { get { return this.isInsert; } }
+}
+
+public class SqlDialect {
+    public static int Standard  = 0;
+    public static int SqlServer = 1;
+    public static int Oracle    = 2;
+    public static int MySql     = 3;
+
+    public static int FromProvider(int provider) {
+        if (provider == DbProvider.MySQL || provider == DbProvider.MariaDB) {
+            return SqlDialect.MySql;
+        }
+        if (provider == DbProvider.SqlServer || provider == DbProvider.DM) {
+            return SqlDialect.SqlServer;
+        }
+        if (provider == DbProvider.Oracle) {
+            return SqlDialect.Oracle;
+        }
+        return SqlDialect.Standard;
+    }
+}

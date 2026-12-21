@@ -1,0 +1,557 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System;
+
+namespace Zan.Data.ZanDb;
+
+public class SegRef {
+    public SegmentFile seg;
+    public long id;
+
+    public SegRef(SegmentFile seg, long id) {
+        this.seg = seg;
+        this.id = id;
+    }
+}
+
+public class SegmentIndexEntry {
+    public long offset;
+    public string key;
+    public long crc;
+    public int verified;
+
+    public SegmentIndexEntry(long offset, string key, long crc) {
+        this.offset = offset;
+        this.key = key != null ? key : "";
+        this.crc = crc;
+        this.verified = 0;
+    }
+}
+
+public class SegmentSparseWriteEntry {
+    public long offset;
+    public string key;
+
+    public SegmentSparseWriteEntry(long offset, string key) {
+        this.offset = offset;
+        this.key = key != null ? key : "";
+    }
+}
+
+public class SegCursor {
+    public static int MemCmp(nint a, string b, long n) {
+        if (n <= 0) { return 0; }
+        if (a == 0 || b == null) { return -1; }
+        int len = (int)n;
+        if (len > b.Length) { len = b.Length; }
+        Span<byte> sp = new Span<byte>(a, len);
+        for (int i = 0; i < len; i = i + 1) {
+            int diff = (sp[i] & 255) - (b[i] & 255);
+            if (diff != 0) { return diff; }
+        }
+        return 0;
+    }
+
+    public SegmentFile seg;
+    public ByteBuffer buf;
+    public int blockIdx;
+    public bool valid;
+    public string curKey;
+    public bool keyMat;
+    public string curVal;
+    public bool valMat;
+    public int curOp;
+    public int curKeyOff;
+    public int curKeyLen;
+    public int curValOff;
+    public int curValLen;
+
+    public SegCursor(SegmentFile seg) {
+        this.seg = seg;
+        this.buf = null;
+        this.blockIdx = 0;
+        this.valid = false;
+        this.curKey = "";
+        this.keyMat = false;
+        this.curVal = "";
+        this.valMat = false;
+        this.curOp = 0;
+        this.curKeyOff = 0;
+        this.curKeyLen = 0;
+        this.curValOff = 0;
+        this.curValLen = 0;
+    }
+
+    // 当前记录的键（Valid() 为假时无意义）。首次调用物化并缓存。
+    public string Key() {
+        if (!this.valid || this.buf == null) { return ""; }
+        if (!this.keyMat) {
+            this.curKey = this.buf.Str(this.curKeyOff, this.curKeyLen);
+            this.keyMat = true;
+        }
+        return this.curKey;
+    }
+
+    // 当前记录的值（墓碑时为空串）。首次调用物化并缓存。
+    public string Val() {
+        if (!this.valid || this.buf == null) { return ""; }
+        if (!this.valMat) {
+            this.curVal = this.curValLen > 0
+                ? this.buf.Str(this.curValOff, this.curValLen) : "";
+            this.valMat = true;
+        }
+        return this.curVal;
+    }
+
+    // 当前记录类型：1=put、2=墓碑。
+    public int Op() { return this.curOp; }
+
+    // 是否还有未消费的记录。
+    public bool Valid() { return this.valid; }
+
+    // 当前键在块内的起始偏移（Valid() 为假时无意义）。
+    public int KeyOff() { return this.curKeyOff; }
+
+    // 当前键的字节长度。
+    public int KeyLen() { return this.curKeyLen; }
+
+    // 当前值在块内的起始偏移（墓碑时无意义）。
+    public int ValOff() { return this.curValOff; }
+
+    // 当前值的字节长度（墓碑为 0）。
+    public int ValLen() { return this.curValLen; }
+
+    // 当前块缓冲（键/值偏移基于它；回调期间可随机读）。
+    public ByteBuffer Block() { return this.buf; }
+
+    // 当前键与 other 的序数比较：块内指针 memcmp 前缀、
+    // 长度定序——与 String.CompareOrdinal 同序（本层键为字节串，
+    // 每字符一字节），零分配。
+    public int CmpKeyRaw(string other) {
+        if (other == null) { other = ""; }
+        if (!this.valid || this.buf == null) { return 0 - other.Length; }
+        int n = this.curKeyLen < other.Length ? this.curKeyLen : other.Length;
+        if (n > 0) {
+            nint kp = this.buf.Raw() + this.curKeyOff;
+            int r = MemCmp(kp, other, n);
+            if (r != 0) { return r; }
+        }
+        return this.curKeyLen - other.Length;
+    }
+
+    // 打开游标并定位到第一个 key ≥ fromKey 的记录；
+    // 段为空或全部记录都小于 fromKey 时 Valid() 为假。
+    public static SegCursor Open(SegmentFile seg, string fromKey) {
+        SegCursor c = new SegCursor(seg);
+        if (seg == null) { return c; }
+        if (fromKey == null) { fromKey = ""; }
+        c.blockIdx = seg.BlockFor(fromKey);
+        c.LoadCur();
+        while (c.valid && c.CmpKeyRaw(fromKey) < 0) {
+            c.Next();
+        }
+        return c;
+    }
+
+    // 加载 blockIdx 块并裸解析其首条记录；越界/腐坏/空块置 invalid。
+    // 块缓冲跨块复用（段不可变，重读只走 IO 不再分配）。
+    public bool LoadCur() {
+        this.valid = false;
+        this.curKey = "";
+        this.keyMat = false;
+        this.curVal = "";
+        this.valMat = false;
+        this.curOp = 0;
+        if (this.seg == null || this.blockIdx < 0 || this.blockIdx >= this.seg.BlockCount()) { return false; }
+        ByteBuffer b;
+        if (this.buf != null) {
+            // 复用现有缓冲：LoadBlockReuse 失败时不动调用方缓冲，
+            // 所有权仍在游标手里，Free() 时统一释放。
+            b = this.seg.LoadBlockReuse(this.blockIdx, this.buf);
+        } else {
+            b = this.seg.LoadBlock(this.blockIdx);
+        }
+        if (b == null) { return false; }
+        this.buf = b;
+        int ko;
+        int kl;
+        int vo;
+        int vl;
+        int rop;
+        if (!SegmentFile.NextRecordRaw(b, out ko, out kl, out vo, out vl, out rop)) {
+            // 空块（良构段不应出现）：按段耗尽处理。
+            this.buf.Free();
+            this.buf = null;
+            return false;
+        }
+        this.curKeyOff = ko;
+        this.curKeyLen = kl;
+        this.curValOff = vo;
+        this.curValLen = vl;
+        this.curOp = rop;
+        this.valid = true;
+        return true;
+    }
+
+    // 推进到下一条记录（惰性缓存一并失效）；段耗尽后 Valid() 变假。
+    public void Next() {
+        if (!this.valid) { return; }
+        int ko;
+        int kl;
+        int vo;
+        int vl;
+        int rop;
+        if (SegmentFile.NextRecordRaw(this.buf, out ko, out kl, out vo, out vl, out rop)) {
+            this.curKeyOff = ko;
+            this.curKeyLen = kl;
+            this.curValOff = vo;
+            this.curValLen = vl;
+            this.curOp = rop;
+            this.keyMat = false;
+            this.valMat = false;
+            return;
+        }
+        this.blockIdx = this.blockIdx + 1;
+        this.LoadCur();
+    }
+
+    // 释放当前块缓冲；之后 Valid() 恒为假。
+    public void Free() {
+        if (this.buf != null) { this.buf.Free(); this.buf = null; }
+        this.valid = false;
+    }
+}
+
+// 段级紧凑 Bloom Filter（每键 10 bit、7 次双哈希探针，误判率约 0.8%）：
+// 持久化于 v2 段文件尾部（独立 CRC32 校验），使 ZanStore 点查在无全键内存索引时
+// 能以纳秒级过滤绝大多数未命中段，并将冷启动降至 O(段数)。
+public class SegmentBloom {
+    public static int BITS_PER_KEY = 10;
+    public static int HASH_COUNT = 7;
+    public static int MIN_BYTES = 8;
+    public static int MAX_BYTES = 16777216;
+
+    internal byte[] bits;
+    internal int bitCount;
+    internal int hashCount;
+
+    public SegmentBloom(byte[] bits, int hashCount) {
+        this.bits = bits;
+        this.bitCount = bits != null ? bits.Length * 8 : 0;
+        this.hashCount = hashCount;
+    }
+
+    public int ByteLength() {
+        return this.bits != null ? this.bits.Length : 0;
+    }
+
+    public int HashCount() {
+        return this.hashCount;
+    }
+
+    // 零分配双 32 位哈希打包为 64 位：高 32 位为 FNV-1a 混淆值，低 32 位为奇数步长
+    public static long Hash64(string key) {
+        if (key == null) { return 1L; }
+        long h1 = 2166136261L;
+        long h2 = 5381L;
+        int len = key.Length;
+        for (int i = 0; i < len; i = i + 1) {
+            long b = (long)(key[i] & 255);
+            h1 = ((h1 ^ b) * 16777619L) & 4294967295L;
+            h2 = (((h2 << 5) + h2) ^ b) & 4294967295L;
+        }
+        // 两个混合乘积按模 2^32 取低位，完整乘积可能超过有符号 long。
+        h1 = unchecked((h1 ^ (h1 >> 16)) * 2246822519L) & 4294967295L;
+        h1 = (h1 ^ (h1 >> 13)) & 4294967295L;
+        h2 = unchecked((h2 ^ (h2 >> 16)) * 3266489917L) & 4294967295L;
+        h2 = ((h2 ^ (h2 >> 13)) & 4294967295L) | 1L;
+        return (h1 << 32) | h2;
+    }
+
+    public static SegmentBloom BuildFromHashes(List<long> hashes) {
+        if (hashes == null || hashes.Count == 0) {
+            return new SegmentBloom(new byte[0], SegmentBloom.HASH_COUNT);
+        }
+        long wantBits = (long)hashes.Count * (long)SegmentBloom.BITS_PER_KEY;
+        long byteLenL = (wantBits + 7L) / 8L;
+        if (byteLenL < (long)SegmentBloom.MIN_BYTES) { byteLenL = (long)SegmentBloom.MIN_BYTES; }
+        if (byteLenL > (long)SegmentBloom.MAX_BYTES) { byteLenL = (long)SegmentBloom.MAX_BYTES; }
+        int byteLen = (int)byteLenL;
+        byte[] bits = new byte[byteLen];
+        int totalBits = byteLen * 8;
+        int k = SegmentBloom.HASH_COUNT;
+        for (int i = 0; i < hashes.Count; i = i + 1) {
+            long packed = hashes[i];
+            long h1 = (packed >> 32) & 4294967295L;
+            long h2 = packed & 4294967295L;
+            for (int p = 0; p < k; p = p + 1) {
+                long bitIdx = ((h1 + (long)p * h2) & 4294967295L) % (long)totalBits;
+                int bi = (int)(bitIdx >> 3);
+                int mask = 1 << (int)(bitIdx & 7L);
+                bits[bi] = (byte)((bits[bi] & 255) | mask);
+            }
+        }
+        return new SegmentBloom(bits, k);
+    }
+
+    public bool MightContain(string key) {
+        if (this.bits == null || this.bitCount == 0) { return false; }
+        long packed = SegmentBloom.Hash64(key);
+        long h1 = (packed >> 32) & 4294967295L;
+        long h2 = packed & 4294967295L;
+        int totalBits = this.bitCount;
+        int k = this.hashCount;
+        for (int p = 0; p < k; p = p + 1) {
+            long bitIdx = ((h1 + (long)p * h2) & 4294967295L) % (long)totalBits;
+            int bi = (int)(bitIdx >> 3);
+            int mask = 1 << (int)(bitIdx & 7L);
+            if (((this.bits[bi] & 255) & mask) == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // 序列化：[byteLen:u32][hashCount:u8][bits:byteLen][crc32:u32]
+    public ByteBuffer Encode() {
+        int blen = this.bits != null ? this.bits.Length : 0;
+        ByteBuffer b = ByteBuffer.Alloc(9 + blen);
+        b.WriteU32((long)blen);
+        b.WriteU8(this.hashCount);
+        if (blen > 0) {
+            b.WriteBytes(this.bits, 0, blen);
+        }
+        long crc = b.Crc32(5 + blen);
+        b.WriteU32(crc);
+        return b;
+    }
+
+    public static SegmentBloom Decode(ByteBuffer b) {
+        if (b == null || b.Length() < 9) { return null; }
+        b.SeekRead(0);
+        long blenL = b.ReadU32();
+        int k = b.ReadU8();
+        if (blenL < 0L || blenL > (long)SegmentBloom.MAX_BYTES || k < 1 || k > 32) {
+            return null;
+        }
+        int blen = (int)blenL;
+        if (b.Length() != 9 + blen) { return null; }
+        long expectedCrc = b.Crc32(5 + blen);
+        b.SeekRead(5 + blen);
+        long storedCrc = b.ReadU32();
+        if (expectedCrc != storedCrc) { return null; }
+        byte[] bits = new byte[blen];
+        if (blen > 0) {
+            Span<byte> sp = new Span<byte>(b.Raw() + (nint)5, blen);
+            for (int i = 0; i < blen; i = i + 1) { bits[i] = sp[i]; }
+        }
+        return new SegmentBloom(bits, k);
+    }
+}
+
+public class SegmentWriter {
+    // 段文件魔数（头尾各一次）。
+    public static string MAGIC = "ZSEG";
+    // v1：无 Bloom Filter；v2：段尾附带独立 CRC32 校验的 Bloom Filter。
+    public static int VERSION = 2;
+    // 每 N 条记录落一个稀疏索引项（第 0 条必落）。
+    public static int SPARSE_EVERY = 16;
+    // 记录缓冲达到该字节数就刷盘。
+    public static int WRITE_BUF = 262144;
+
+    public PageFile file;
+    public ByteBuffer buf;
+    public long fileLen;
+    public long recCount;
+    public List<SegmentSparseWriteEntry> sparseEntries;
+    public List<long> bloomHashes;
+    public bool failed;
+    public string lastError;
+
+    public SegmentWriter() {
+        this.buf = ByteBuffer.Alloc(SegmentWriter.WRITE_BUF);
+        this.sparseEntries = new List<SegmentSparseWriteEntry>();
+        this.bloomHashes = new List<long>();
+        this.fileLen = 0;
+        this.recCount = 0;
+        this.failed = false;
+        this.lastError = "";
+    }
+
+    private bool WriteHeader(long count) {
+        ByteBuffer h = ByteBuffer.Alloc(16);
+        try {
+            h.WriteRaw(SegmentWriter.MAGIC, 4);
+            h.WriteU32(SegmentWriter.VERSION);
+            h.WriteU64(count);
+            int wrote = this.file.WriteAt(0, h.Raw(), 16);
+            return wrote == 16;
+        } finally {
+            h.Free();
+        }
+    }
+
+    // 创建段文件并写入头部占位（记录数在 Finish 时回填）。
+    public static SegmentWriter Create(string path) {
+        return SegmentWriter.CreateCore(path, null);
+    }
+
+    internal static SegmentWriter CreateCore(string path, DbCipher cipher) {
+        SegmentWriter w = new SegmentWriter();
+        bool fresh = !File.Exists(path);
+        try { w.file = PageFile.Open(path).Protect(cipher, path, fresh); }
+        catch (Exception) { ZanStore.CloseWriter(w); throw; }
+        if (!w.file.IsOpen()) {
+            w.failed = true;
+            w.lastError = w.file.GetError();
+            return w;
+        }
+        if (!w.WriteHeader(0)) {
+            w.failed = true;
+            w.lastError = "segment header write failed";
+        }
+        w.fileLen = 16;
+        return w;
+    }
+
+    // 写入是否已失败。
+    public bool Failed() { return this.failed; }
+
+    // 最近一次错误描述。
+    public string GetError() { return this.lastError; }
+
+    // 追加一条记录；键必须严格升序（由调用方保证，
+    // 内存排序的结果天然满足）。op 1=put、2=del（del 不带值）。
+    public void Add(string key, string val, int op) {
+        if (this.failed) { return; }
+        if (this.recCount % SegmentWriter.SPARSE_EVERY == 0) {
+            this.sparseEntries.Add(new SegmentSparseWriteEntry(this.fileLen + this.buf.Length(), key));
+        }
+        // op=1 与 op=2（墓碑）都入 Bloom，确保新段墓碑不被跳过而误穿透旧段
+        this.bloomHashes.Add(SegmentBloom.Hash64(key));
+        this.buf.WriteU8(op);
+        this.buf.WriteString(key);
+        if (op == 1) { this.buf.WriteString(val); }
+        this.recCount = this.recCount + 1;
+        if (this.buf.Length() >= SegmentWriter.WRITE_BUF) { this.FlushBuf(); }
+    }
+
+    // 缓冲刷到文件当前末尾。
+    public void FlushBuf() {
+        if (this.failed || this.buf.Length() == 0) { return; }
+        int n = this.file.WriteAt(this.fileLen, this.buf.Raw(), this.buf.Length());
+        if (n != this.buf.Length()) {
+            this.failed = true;
+            this.lastError = "segment write failed";
+            return;
+        }
+        this.fileLen = this.fileLen + n;
+        this.buf.Clear();
+    }
+
+    // 完成段：刷记录 → 回读逐块算 CRC 写索引 →
+    // 写尾部 → 回填头部记录数 → fsync。成功后调用方应立刻
+    // 丢弃本写入端（段不可变）。
+    public bool Finish() {
+        if (this.failed) { return false; }
+        this.FlushBuf();
+        if (this.failed) { return false; }
+        long indexStart = this.fileLen;
+        // 索引块以条目数开头，与 SegmentFile.Open 的解析对齐。
+        this.buf.WriteU32(this.sparseEntries.Count);
+
+        ByteBuffer block = ByteBuffer.Alloc(256);
+        try {
+            int n = this.sparseEntries.Count;
+            for (int i = 0; i < n; i = i + 1) {
+                long end = indexStart;
+                if (i + 1 < n) { end = this.sparseEntries[i + 1].offset; }
+                long lenL = end - this.sparseEntries[i].offset;
+                if (lenL < 0L || lenL > 2147483647L) {
+                    this.failed = true;
+                    this.lastError = "segment block size out of range";
+                    break;
+                }
+                int len = (int)lenL;
+                long crc = 0;
+                if (len > 0) {
+                    block.EnsureCapacity(len);
+                    int got = this.file.ReadAt(this.sparseEntries[i].offset, block, len);
+                    if (got == len) { crc = block.Crc32(len); }
+                    else {
+                        this.failed = true;
+                        this.lastError = "segment verify read failed";
+                        break;
+                    }
+                }
+                this.buf.EnsureRoom(24 + this.sparseEntries[i].key.Length);
+                this.buf.WriteU64(this.sparseEntries[i].offset);
+                this.buf.WriteString(this.sparseEntries[i].key);
+                this.buf.WriteU32(crc);
+            }
+        } finally {
+            block.Free();
+        }
+        if (this.failed) { return false; }
+        this.FlushBuf();
+        if (this.failed) { return false; }
+
+        long bloomStart = this.fileLen;
+        SegmentBloom bloom = SegmentBloom.BuildFromHashes(this.bloomHashes);
+        ByteBuffer bloomBuf = bloom.Encode();
+        try {
+            int blen = bloomBuf.Length();
+            if (this.file.WriteAt(this.fileLen, bloomBuf.Raw(), blen) != blen) {
+                this.failed = true;
+                this.lastError = "segment bloom write failed";
+            } else {
+                this.fileLen = this.fileLen + (long)blen;
+            }
+        } finally {
+            bloomBuf.Free();
+        }
+        if (this.failed) { return false; }
+
+        ByteBuffer foot = ByteBuffer.Alloc(20);
+        try {
+            foot.WriteU64(bloomStart);
+            foot.WriteU64(indexStart);
+            foot.WriteRaw(SegmentWriter.MAGIC, 4);
+            if (this.file.WriteAt(this.fileLen, foot.Raw(), 20) != 20) {
+                this.failed = true;
+                this.lastError = "segment footer write failed";
+            }
+        } finally {
+            foot.Free();
+        }
+        if (this.failed) { return false; }
+        this.fileLen = this.fileLen + 20;
+
+        if (!this.WriteHeader(this.recCount)) {
+            this.failed = true;
+            this.lastError = "segment header rewrite failed";
+        }
+        if (this.failed) { return false; }
+
+        if (!this.file.Sync()) {
+            this.lastError = "segment sync failed";
+            return false;
+        }
+        this.file.Close();
+        return true;
+    }
+}
+
+// RecordTable 二级索引内存 B+Tree 节点（无父指针，杜绝 ARC 环引用）
+public class SortedKeyNode {
+    internal bool isLeaf;
+    internal List<string> keys;
+    internal List<SortedKeyNode> children;
+
+    public SortedKeyNode(bool isLeaf) {
+        this.isLeaf = isLeaf;
+        this.keys = new List<string>();
+        this.children = isLeaf ? null : new List<SortedKeyNode>();
+    }
+}

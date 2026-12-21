@@ -1,0 +1,308 @@
+using System.Text;
+using System;
+using Zan.Data.Orm;
+using Zan.Data;
+using Zan.Json;
+
+namespace Zan.Data.Orm;
+
+public class Col {
+    public string Col;  // 物理列名
+    public string Field;  // 实体字段名（反射读写用）
+    public int Kind;  // 0 int, 1 double, 2 bool, 3 string, 4 enum
+    public bool I64;  // 声明类型是 64 位整数
+    public bool IsPk;
+    public bool IsIdent;
+    public bool NotNull;
+    public int StrLen;  // -1 大文本；正数为有界字符串，0 使用方言默认长度
+    public int FieldIdx;  // 预解析的 TypeInfo 字段索引（-1 表示未绑定）
+
+    public Col(string col, string field, int kind, bool i64, bool pk, bool ident,
+           bool notNull, int len) {
+        this.Col = col;
+        this.Field = field;
+        this.Kind = kind;
+        this.I64 = i64;
+        this.IsPk = pk;
+        this.IsIdent = ident;
+        this.NotNull = notNull;
+        this.StrLen = len;
+        this.FieldIdx = -1;
+    }
+
+    // DDL 类型码（Dialect.Ty）：
+    public int TyCode() {
+        if (this.Kind == 1) { return 1; }
+        if (this.Kind == 2) { return 2; }
+        if (this.Kind == 3) { return 3; }
+        if (this.Kind == 0 && this.I64) { return 4; }
+        return 0;
+    }
+
+    // 动态值按列声明类型转换时用的 DbParams 类型码。
+    public int PKind() {
+        if (this.Kind == 1) { return DbParams.KindDouble; }
+        if (this.Kind == 3) { return DbParams.KindText; }
+        return DbParams.KindInt;
+    }
+}
+
+public class DbColumnDef {
+    public string name;
+    public string kind;
+    public int size;
+    public bool nullable;
+    public bool identity;
+    public string defText;
+
+    public DbColumnDef(string name, string kind) {
+        this.name = QueryBuilder.RequireIdent(name);
+        this.kind = kind;
+        this.size = 0;
+        this.nullable = true;
+        this.identity = false;
+        this.defText = "";
+    }
+
+    // 一个普通列。
+    public static DbColumnDef Of(string name, string kind) {
+        return new DbColumnDef(name, kind);
+    }
+
+    // 自增整型主键列（每家方言写法不同，这里只表达意图）。
+    public static DbColumnDef Identity(string name) {
+        DbColumnDef c = new DbColumnDef(name, "int");
+        c.identity = true;
+        c.nullable = false;
+        return c;
+    }
+
+    // 字符串列的宽度（其余类型忽略；<= 0 表示按默认 255）。
+    public DbColumnDef WithSize(int n) { this.size = n; return this; }
+
+    // 可空性。
+    public DbColumnDef WithNull(bool ok) { this.nullable = ok; return this; }
+
+    public DbColumnDef NotNull() { this.nullable = false; return this; }
+
+    // 默认值，按逻辑类型校验后写成字面量：数值类型只接受
+    // 数字，其余按文本加引号（引号翻倍）。无法用作字面量时忽略。
+    // DDL 里没有参数占位，默认值只能内联，所以这一步的校验就是
+    // 这里唯一的防线。
+    public DbColumnDef WithDefault(string v) { this.defText = v; return this; }
+
+    // 列名（构造时已通过标识符校验）。
+    public string Name() { return this.name; }
+}
+
+public class Index {
+    public string Name;
+    public string Cols;
+    public bool Unique;
+
+    public Index(string name, string cols, bool uniq) {
+        this.Name = name;
+        this.Cols = cols;
+        this.Unique = uniq;
+    }
+}
+
+public class Migration {
+    public string name;
+    public string upSql;
+    public string downSql;
+
+    // 保存迁移名与 UP/DOWN SQL；外部经 New 构造。
+    public Migration(string name, string up, string down) {
+        this.name = name != null ? name : "";
+        this.upSql = up != null ? up : "";
+        this.downSql = down != null ? down : "";
+    }
+
+    // 创建一条迁移。
+    public static Migration New(string name, string up, string down) {
+        return new Migration(name, up, down);
+    }
+
+    // 执行一条迁移语句；执行器返回负数时抛出 DbException，避免迁移失败被静默忽略。
+    public static int Exec(IDbExecutor db, string sql) {
+        if (db == null) { throw new ArgumentNullException("db"); }
+        if (sql == null || sql.Length == 0) { return 0; }
+        int n = db.Execute(sql);
+        if (n < 0) {
+            throw new DbException("statement failed: " + sql, 0,
+                                  DbProvider.Unknown);
+        }
+        return n;
+    }
+
+    // 执行迁移（运行 UP SQL）。
+    public void Up(IDbExecutor db) {
+        Migration.Exec(db, this.upSql);
+    }
+
+    // 回退迁移（运行 DOWN SQL）。
+    public void Down(IDbExecutor db) {
+        Migration.Exec(db, this.downSql);
+    }
+
+    // 确保迁移记录表存在。SQLite 可以以
+    // TEXT 为键；MySQL/MariaDB 禁止无长度前缀的 TEXT 作键，因此它们
+    // 使用 VARCHAR(255)。
+    public static void EnsureTable(IDbExecutor db) {
+        if (db == null) { throw new ArgumentNullException("db"); }
+        int p = db.GetProvider();
+        if (p == DbProvider.MySQL || p == DbProvider.MariaDB) {
+            Migration.Exec(db, "CREATE TABLE IF NOT EXISTS _migrations "
+                + "(name VARCHAR(255) PRIMARY KEY, applied_at VARCHAR(64))");
+        } else {
+            Migration.Exec(db, "CREATE TABLE IF NOT EXISTS _migrations "
+                + "(name TEXT PRIMARY KEY, applied_at TEXT)");
+        }
+    }
+
+    // 检查某个迁移是否已执行。
+    public static bool IsApplied(IDbExecutor db, string name) {
+        if (db == null) { throw new ArgumentNullException("db"); }
+        if (name == null) { return false; }
+        string result = db.ExecuteScalar(
+            "SELECT COUNT(*) FROM _migrations WHERE name = ?",
+            new DbParams().Add(name));
+        return result == "1";
+    }
+
+    // 按顺序运行迁移列表。
+    public static void RunAll(IDbExecutor db, List<Migration> migrations) {
+        if (db == null) { throw new ArgumentNullException("db"); }
+        if (migrations == null || migrations.Count == 0) { return; }
+        EnsureTable(db);
+        for (int i = 0; i < migrations.Count; i = i + 1) {
+            Migration m = migrations[i];
+            if (m == null) { continue; }
+            if (!IsApplied(db, m.name)) {
+                m.Up(db);
+                int mark = db.Execute(
+                    "INSERT INTO _migrations (name, applied_at) VALUES (?, 'now')",
+                    new DbParams().Add(m.name));
+                if (mark < 0) {
+                    throw new DbException("recording the migration failed: "
+                        + m.name, 0, DbProvider.Unknown);
+                }
+                Console.WriteLine("[Migration] Applied: " + m.name);
+            }
+        }
+    }
+}
+
+public class Nav {
+    public string Field;
+    public string Table;
+    public List<Col> Cols;
+    public int PkAt;  // Cols 中 id 列的下标（没有 id 时为 0）
+
+    public Nav(string field, string table) {
+        this.Field = QueryBuilder.RequireIdent(field);
+        this.Table = QueryBuilder.RequireIdent(table);
+        this.Cols = new List<Col>();
+        this.PkAt = 0;
+    }
+
+    // 追加一列被连接实体的列。
+    public Nav Col(string col, string field, int kind, bool i64) {
+        this.Cols.Add(new Col(QueryBuilder.RequireIdent(col), field, kind,
+                                 i64, false, false, false, 0));
+        if (field == "id") { this.PkAt = this.Cols.Count - 1; }
+        return this;
+    }
+
+    // `j_<Field>.a, j_<Field>.b` —— 连接列的 SELECT 片段。
+    public string SelectList(int p) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < this.Cols.Count; i = i + 1) {
+            sb.Append(", j_");
+            sb.Append(this.Field);
+            sb.Append(".");
+            sb.Append(Dialect.QuoteIdentifier(p, this.Cols[i].Col));
+        }
+        return sb.ToString();
+    }
+
+    public string SelectList() {
+        return this.SelectList(DbProvider.SQLite);
+    }
+
+    // 连接子句。
+    public string Join() {
+        return " LEFT JOIN " + this.Table + " j_" + this.Field + " ON t."
+            + this.Field + "Id = j_" + this.Field + ".id";
+    }
+}
+
+// 实体、列表与分页结果零中间字典（零 StrMap / Keys 二次拷贝）直写 JSON 序列化器。
+public static class OrmJson {
+    public static void WriteEntity<T>(JsonWriter writer, T item) {
+        if (writer == null) { throw new ArgumentNullException("writer"); }
+        if (item == null) {
+            writer.WriteNull();
+            return;
+        }
+        writer.WriteEntity<T>(item);
+    }
+
+    public static void WriteList<T>(JsonWriter writer, List<T> items) {
+        if (writer == null) { throw new ArgumentNullException("writer"); }
+        writer.WriteStartArray();
+        if (items != null) {
+            for (int i = 0; i < items.Count; i = i + 1) {
+                T item = items[i];
+                if (item == null) {
+                    writer.WriteNull();
+                } else {
+                    writer.WriteEntity<T>(item);
+                }
+            }
+        }
+        writer.WriteEndArray();
+    }
+
+    public static void WritePage<T>(JsonWriter writer, PageResult<T> page) {
+        if (writer == null) { throw new ArgumentNullException("writer"); }
+        if (page == null) {
+            writer.WriteNull();
+            return;
+        }
+        writer.WriteStartObject();
+        writer.WritePropertyName("items");
+        OrmJson.WriteList<T>(writer, page.items);
+        writer.WriteProperty("total", page.total);
+        writer.WriteProperty("page", page.page);
+        writer.WriteProperty("pageSize", page.pageSize);
+        writer.WriteProperty("totalPages", page.totalPages);
+        writer.WriteEndObject();
+    }
+
+    public static string ToJson<T>(T item) {
+        if (item == null) { return "null"; }
+        StringBuilder sb = new StringBuilder(128);
+        JsonWriter writer = new JsonWriter(sb);
+        writer.WriteEntity<T>(item);
+        return sb.ToString();
+    }
+
+    public static string ListToJson<T>(List<T> items) {
+        int count = items != null ? items.Count : 0;
+        StringBuilder sb = new StringBuilder(count > 0 ? count * 96 : 2);
+        JsonWriter writer = new JsonWriter(sb);
+        OrmJson.WriteList<T>(writer, items);
+        return sb.ToString();
+    }
+
+    public static string PageToJson<T>(PageResult<T> page) {
+        if (page == null) { return "null"; }
+        int count = page.items != null ? page.items.Count : 0;
+        StringBuilder sb = new StringBuilder(64 + count * 96);
+        JsonWriter writer = new JsonWriter(sb);
+        OrmJson.WritePage<T>(writer, page);
+        return sb.ToString();
+    }
+}

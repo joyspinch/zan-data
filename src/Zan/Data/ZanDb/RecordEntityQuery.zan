@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using Zan.Linq;
 
@@ -258,5 +259,354 @@ public class RecordEntityQuery<T> {
                 b.SyncToRow(entity, r);
             }
         });
+    }
+}
+
+// Neumaier 补偿求和。非有限结果沿用 IEEE 加法，避免 Infinity - Infinity 污染补偿项。
+internal class RecordDoubleSum {
+    private double sum;
+    private double correction;
+    internal int count;
+
+    private void Add(double value) {
+        double next = this.sum + value;
+        if (!double.IsFinite(next)) {
+            this.correction = 0.0;
+        } else if (Math.Abs(this.sum) >= Math.Abs(value)) {
+            this.correction += (this.sum - next) + value;
+        } else {
+            this.correction += (value - next) + this.sum;
+        }
+        this.sum = next;
+    }
+
+    internal void AddRow(RecordQuery query, RecordRow row, RecordColumn col) {
+        this.count++;
+        if (col != null && col.dataType == RecordDataType.Int64) {
+            // 在转 double 之前拆分，保住大整数相消后才显现的低位。
+            long value = row.GetInt64Fast(col);
+            this.Add((double)(value >> 32) * 4294967296.0);
+            this.Add((double)(value & 4294967295L));
+        } else {
+            this.Add(col == null ? (double)row.id : query.GetNum(row, col));
+        }
+    }
+
+    internal double Value() { return this.sum + this.correction; }
+}
+
+// 每个不同的左键只存一份右表匹配，常见的零或单个匹配无需分配列表。
+internal class RecordJoinBucket {
+    internal RecordRow first;
+    internal List<RecordRow> more;
+
+    internal void Add(RecordRow row) {
+        if (row == null) { return; }
+        if (this.first == null) { this.first = row; return; }
+        if (this.more == null) { this.more = new List<RecordRow>(); }
+        this.more.Add(row);
+    }
+}
+
+// 先按左查询的最终页建立键到桶的映射。索引点读与顺序扫描只填桶，统一按左行顺序展开。
+internal class RecordJoinMap {
+    private Dictionary<long, RecordJoinBucket> numbers;
+    private Dictionary<string, RecordJoinBucket> strings;
+    private bool floatBits;
+
+    // null 仅表示行头主键。普通列必须先验证，避免两侧未知列同时退化为空字符串。
+    internal static RecordColumn Resolve(RecordTable table, string name) {
+        if (name == "id" || name == "Id") { return null; }
+        RecordColumn col = table.Schema().FindColumn(name);
+        if (col == null || col.dataType < RecordDataType.Int32 || col.dataType > RecordDataType.VarStr) {
+            throw new NotSupportedException("Unknown or unsupported join column: " + name);
+        }
+        return col;
+    }
+
+    private static bool IsText(int dt) {
+        return dt == RecordDataType.FixedStr || dt == RecordDataType.VarStr;
+    }
+
+    private static bool IsFloat(int dt) {
+        return dt == RecordDataType.Float32 || dt == RecordDataType.Float64;
+    }
+
+    internal RecordJoinMap(RecordColumn left, RecordColumn right) {
+        int a = left == null ? RecordDataType.Int32 : left.dataType;
+        int b = right == null ? RecordDataType.Int32 : right.dataType;
+        if (IsText(a) && IsText(b)) {
+            this.strings = new Dictionary<string, RecordJoinBucket>();
+        } else {
+            this.numbers = new Dictionary<long, RecordJoinBucket>();
+            this.floatBits = (IsFloat(a) || IsText(a)) && (IsFloat(b) || IsText(b));
+        }
+    }
+
+    // 整数保持全宽。浮点与整数关联时先检查范围及精确可表示性，再转为整数。
+    private bool Number(RecordRow row, RecordColumn col, out long key) {
+        key = 0L;
+        if (col == null) { key = (long)row.id; return true; }
+        int dt = col.dataType;
+        if (dt == RecordDataType.Int32) { key = (long)row.GetInt32Fast(col); return true; }
+        if (dt == RecordDataType.Int64) { key = row.GetInt64Fast(col); return true; }
+        if (dt == RecordDataType.Bool) { key = row.GetBoolFast(col) ? 1L : 0L; return true; }
+        double value = 0.0;
+        if (IsText(dt)) {
+            string text = row.GetStrFast(col);
+            if (!this.floatBits) {
+                return long.TryParse(text, out key) && Convert.ToString(key) == text;
+            }
+            if (!double.TryParse(text, out value)) { return false; }
+        } else {
+            value = dt == RecordDataType.Float32 ? (double)row.GetFloat32Fast(col) : row.GetFloat64Fast(col);
+        }
+        if (this.floatBits) { key = BitConverter.DoubleToInt64Bits(value); return true; }
+        if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0)) { return false; }
+        key = (long)value;
+        return (double)key == value;
+    }
+
+    private RecordJoinBucket Bucket(RecordRow row, RecordColumn col, bool create) {
+        RecordJoinBucket bucket = null;
+        if (this.strings != null) {
+            string text = row.GetStrFast(col);
+            if (!this.strings.TryGetValue(text, out bucket) && create) {
+                bucket = new RecordJoinBucket();
+                this.strings[text] = bucket;
+            }
+        } else {
+            long key = 0L;
+            if (!this.Number(row, col, out key)) { return null; }
+            if (!this.numbers.TryGetValue(key, out bucket) && create) {
+                bucket = new RecordJoinBucket();
+                this.numbers[key] = bucket;
+            }
+        }
+        return bucket;
+    }
+
+    private static string IndexKey(int dt, long key) {
+        if (dt == RecordDataType.Int32) {
+            if (key < -2147483648L || key > 2147483647L) { return null; }
+            return RecordTable.FormatIntKey((int)key);
+        }
+        if (dt == RecordDataType.Int64) { return RecordTable.FormatInt64Key(key); }
+        if (dt == RecordDataType.Float64) { return RecordTable.FormatFloat64Key(BitConverter.Int64BitsToDouble(key)); }
+        return Convert.ToString(key);
+    }
+
+    private static void ReadBucket(RecordTable table, Dictionary<string, List<int>> index, string key, RecordJoinBucket bucket) {
+        List<int> ids = null;
+        if (key == null || !index.TryGetValue(key, out ids)) { return; }
+        for (int i = 0; i < ids.Count; i++) { bucket.Add(table.GetLocked(ids[i])); }
+    }
+
+    // 在同一读锁内解析索引、取 ID、读取行。回退前释放锁，Scan 自行加锁。
+    private bool ReadIndexed(RecordTable table, RecordColumn col) {
+        table.tlock.EnterRead();
+        try {
+            if (!table.IsOpen() || table.totalRows == 0) { return true; }
+            int dt = col == null ? RecordDataType.Int32 : col.dataType;
+            // Float32 没有索引编码。浮点与整数、浮点与文本混合时可能有多种右键编码。
+            if (dt == RecordDataType.Float32 || (dt == RecordDataType.Float64 && !this.floatBits)
+                || (IsText(dt) && this.floatBits)) { return false; }
+            Dictionary<string, List<int>> index = null;
+            if (col != null && !table.indexes.TryGetValue(col.name, out index)) { return false; }
+            if (this.strings != null) {
+                foreach (string key in this.strings) {
+                    RecordJoinBucket bucket = null;
+                    if (this.strings.TryGetValue(key, out bucket) && bucket != null) {
+                        ReadBucket(table, index, key, bucket);
+                    }
+                }
+            } else {
+                // 不同键数不等于实际命中数。仅当右表能在一次 64 KiB 块读内取完时才主动切换为扫描。
+                if (col != null && !IsText(dt) && table.totalRows >= 32 && this.numbers.Count >= table.totalRows
+                    && (long)table.totalRows * (long)table.schema.rowBytes <= 65536L) { return false; }
+                foreach (long key in this.numbers) {
+                    RecordJoinBucket bucket = null;
+                    if (!this.numbers.TryGetValue(key, out bucket) || bucket == null) { continue; }
+                    if (col == null) {
+                        if (key > 0L && key <= (long)table.totalRows) { bucket.Add(table.GetLocked((int)key)); }
+                    } else {
+                        ReadBucket(table, index, IndexKey(dt, key), bucket);
+                    }
+                }
+            }
+            return true;
+        } finally {
+            table.tlock.ExitRead();
+        }
+    }
+
+    // 主键最多命中一行。左页足够大且右表能放入一个扫描块时，直接按 ID 寻址，免建每键对象。
+    private void JoinSmallPrimary(List<RecordRow> left, RecordColumn col, RecordTable right, int total,
+                                  bool outer, List<RecordJoinResult> results) {
+        int[] ids = new int[left.Count];
+        bool[] wanted = new bool[total + 1];
+        int count = 0;
+        for (int i = 0; i < left.Count; i++) {
+            long key = 0L;
+            if (!this.Number(left[i], col, out key) || key <= 0L || key > (long)total) { continue; }
+            int id = (int)key;
+            ids[i] = id;
+            if (!wanted[id]) { wanted[id] = true; count++; }
+        }
+        RecordRow[] hits = new RecordRow[total + 1];
+        if (count == total) {
+            right.Scan((int id, RecordRow row) => {
+                if (id > total) { return false; }
+                hits[id] = row;
+                return true;
+            });
+        } else if (count > 0) {
+            right.tlock.EnterRead();
+            try {
+                for (int id = 1; id <= total; id++) {
+                    if (wanted[id]) { hits[id] = right.GetLocked(id); }
+                }
+            } finally {
+                right.tlock.ExitRead();
+            }
+        }
+        if (outer || count == left.Count) { results.Reserve(left.Count); }
+        for (int i = 0; i < left.Count; i++) {
+            RecordRow hit = hits[ids[i]];
+            if (outer || hit != null) { results.Add(new RecordJoinResult(left[i], hit)); }
+        }
+    }
+
+    internal void JoinRows(List<RecordRow> left, RecordColumn leftCol, RecordTable right, RecordColumn rightCol,
+                           bool outer, List<RecordJoinResult> results) {
+        int total = right.totalRows;
+        if (rightCol == null && total >= 32 && left.Count >= total && (long)total * (long)right.schema.rowBytes <= 65536L) {
+            this.JoinSmallPrimary(left, leftCol, right, total, outer, results);
+            return;
+        }
+        List<RecordJoinBucket> order = new List<RecordJoinBucket>();
+        order.Reserve(left.Count);
+        for (int i = 0; i < left.Count; i++) { order.Add(this.Bucket(left[i], leftCol, true)); }
+        int count = this.strings == null ? this.numbers.Count : this.strings.Count;
+        if (count > 0 && !this.ReadIndexed(right, rightCol)) {
+            right.Scan((int id, RecordRow row) => {
+                RecordJoinBucket bucket = this.Bucket(row, rightCol, false);
+                if (bucket != null) { bucket.Add(row); }
+                return true;
+            });
+        }
+        if (outer) { results.Reserve(left.Count); }
+        for (int i = 0; i < left.Count; i++) {
+            RecordJoinBucket bucket = order[i];
+            if (bucket == null || bucket.first == null) {
+                if (outer) { results.Add(new RecordJoinResult(left[i], null)); }
+                continue;
+            }
+            results.Add(new RecordJoinResult(left[i], bucket.first));
+            if (bucket.more == null) { continue; }
+            for (int j = 0; j < bucket.more.Count; j++) {
+                results.Add(new RecordJoinResult(left[i], bucket.more[j]));
+            }
+        }
+    }
+}
+
+// Where 在挂接到查询之前一次完成校验、列绑定与快照。共享子树按展开次数计费。
+internal class RecordPredicate {
+    internal const int MAX_DEPTH = 128;
+    internal const int MAX_VISITS = 65535;
+    private RecordSchema schema;
+    private List<RecordFieldBinding> fields;
+    internal int depth;
+    internal int visits;
+
+    internal RecordPredicate(RecordSchema schema, List<RecordFieldBinding> fields) {
+        this.schema = schema;
+        this.fields = fields;
+    }
+
+    private void Visit(int level) {
+        if (level > RecordPredicate.MAX_DEPTH || this.visits >= RecordPredicate.MAX_VISITS) {
+            throw new NotSupportedException("Record predicate exceeds depth or node limit");
+        }
+        this.visits++;
+        if (level > this.depth) { this.depth = level; }
+    }
+
+    internal static string ColumnName(string name, List<RecordFieldBinding> fields) {
+        if (name == null || name.Length == 0) { throw new NotSupportedException("Missing record member"); }
+        if (fields == null) { return name; }
+        // 实体字段优先于恰好同名的物理列。主键在行头，不占普通列槽位。
+        RecordFieldBinding physical = null;
+        for (int i = 0; i < fields.Count; i++) {
+            RecordFieldBinding f = fields[i];
+            if (f.fieldName == name) { return f.isPk ? "id" : f.colName; }
+            if (f.colName == name) { physical = f; }
+        }
+        if (physical != null && physical.isPk) { return "id"; }
+        return name;
+    }
+
+    internal ExprNode Snapshot(ExprNode n, bool condition, int level) {
+        if (n == null) { throw new NotSupportedException("Missing record predicate operand"); }
+        this.Visit(level);
+        int kind = n.Kind;
+        if (kind == 0) {
+            string name = RecordPredicate.ColumnName(n.Name, this.fields);
+            bool primary = name == "Id" || name == "id";
+            RecordColumn col = primary || this.schema == null ? null : this.schema.FindColumn(name);
+            if (!primary && (col == null || col.dataType == RecordDataType.Blob)) {
+                throw new NotSupportedException("Unknown or unsupported record column: " + name);
+            }
+            if (condition && (col == null || col.dataType != RecordDataType.Bool)) {
+                throw new NotSupportedException("Record condition requires a boolean column");
+            }
+            return ExprNode.Member(name);
+        }
+        if (kind == 1) {
+            int tv = n.TVal;
+            if (tv == 3) { return ExprNode.Const(n.BVal); }
+            if (!condition) {
+                if (tv == 0) { return ExprNode.Const(n.IVal); }
+                if (tv == 1) { return ExprNode.Const(n.DVal); }
+                if (tv == 2 && n.SVal != null) { return ExprNode.Const(n.SVal); }
+                if (tv == 5) { return ExprNode.Const(n.LVal); }
+            }
+            throw new NotSupportedException("Invalid or null record predicate constant");
+        }
+        if (!condition) { throw new NotSupportedException("Record comparison requires scalar operands"); }
+        if (kind == 4) { return ExprNode.Lambda(n.Name, this.Snapshot(n.A, true, level + 1)); }
+        if (kind == 5) { return ExprNode.Not(this.Snapshot(n.A, true, level + 1)); }
+        string op = n.Name;
+        if (kind == 2) {
+            bool logical = op == "&&" || op == "||";
+            if (logical || op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=") {
+                return ExprNode.Binary(op, this.Snapshot(n.A, logical, level + 1), this.Snapshot(n.B, logical, level + 1));
+            }
+        }
+        if (kind == 3 && (op == "Contains" || op == "StartsWith" || op == "EndsWith")) {
+            return ExprNode.Call(op, this.Snapshot(n.A, false, level + 1), this.Snapshot(n.B, false, level + 1));
+        }
+        throw new NotSupportedException("Unsupported record predicate");
+    }
+
+    // 显式绑定仍然原地改名。收集成功才写回，共享节点不会被二次映射。
+    internal void Bind(ExprNode root) {
+        List<ExprNode> members = new List<ExprNode>();
+        List<string> names = new List<string>();
+        this.Collect(root, members, names, 1);
+        for (int i = 0; i < members.Count; i++) { members[i].Name = names[i]; }
+    }
+
+    private void Collect(ExprNode n, List<ExprNode> members, List<string> names, int level) {
+        if (n == null) { return; }
+        this.Visit(level);
+        if (n.Kind == 0) {
+            members.Add(n);
+            names.Add(RecordPredicate.ColumnName(n.Name, this.fields));
+            return;
+        }
+        this.Collect(n.A, members, names, level + 1);
+        this.Collect(n.B, members, names, level + 1);
     }
 }

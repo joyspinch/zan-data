@@ -1,0 +1,111 @@
+using System.IO;
+using System.Text;
+using System;
+using Zan.Json;
+
+namespace Zan.Data.ZanDb;
+
+public class EqFilter {
+    public string field;
+    public string val;
+
+    public EqFilter(string field, string val) {
+        this.field = field;
+        this.val = val;
+    }
+}
+
+public class InFilter {
+    public string field;
+    public List<string> values;
+    public Dict<string, bool> valSet;
+
+    public InFilter(string field, List<string> values) {
+        this.field = field;
+        this.values = values;
+        this.valSet = new Dict<string, bool>();
+        for (int i = 0; i < values.Count; i = i + 1) {
+            this.valSet[values[i]] = true;
+        }
+    }
+}
+
+public class RangeFilter {
+    public string field;
+    public string lo;
+    public string hi;
+
+    public RangeFilter(string field, string lo, string hi) {
+        this.field = field;
+        this.lo = lo;
+        this.hi = hi;
+    }
+}
+
+public class HybridHit {
+    public int id;
+    public double score;
+    public HybridHit(int id, double score) { this.id = id; this.score = score; }
+}
+
+// 块级聚合的数值累加器：sum/count/min/max 由调用方按需取用。
+public class NumAcc {
+    public long sum;
+    public long count;
+    public long min;
+    public long max;
+
+    public void Add(long v) {
+        this.sum = this.sum + v;
+        this.count = this.count + 1;
+        if (this.count == 1 || v < this.min) { this.min = v; }
+        if (this.count == 1 || v > this.max) { this.max = v; }
+    }
+    public long Sum() { return this.sum; }
+    public long Count() { return this.count; }
+    public long Min() { return this.min; }
+    public long Max() { return this.max; }
+}
+
+public class ScanRow {
+    public SegCursor cur;
+    public string memKey;
+    public string memVal;
+
+    // 绑定到段游标当前记录（零拷贝模式）。
+    public void Bind(SegCursor c) {
+        this.cur = c;
+        this.memKey = "";
+        this.memVal = "";
+    }
+
+    // 绑定到一对字符串（多源归并退化模式）。
+    public void BindMem(string k, string v) {
+        this.cur = null;
+        this.memKey = k;
+        this.memVal = v;
+    }
+
+    // 当前行的键（惰性物化，行内缓存；退化模式直接给字符串）。
+    public string Key() { return this.cur != null ? this.cur.Key() : this.memKey; }
+
+    // 当前行的值字符串（惰性物化，行内缓存）。
+    public string Val() { return this.cur != null ? this.cur.Val() : this.memVal; }
+
+    // 值所在块缓冲；退化模式下为 null，调用方须走字符串路径。
+    public ByteBuffer Block() { return this.cur != null ? this.cur.Block() : null; }
+
+    // 值在块内的起始偏移（退化模式无意义）。
+    public int ValOff() { return this.cur != null ? this.cur.ValOff() : 0; }
+
+    // 值的字节长度。
+    public int ValLen() { return this.cur != null ? this.cur.ValLen() : 0; }
+
+    // 值字节的裸指针（等于 Block().Raw() + ValOff()）。
+    public nint ValPtr() {
+        if (this.cur == null) { return 0; }
+        ByteBuffer b = this.cur.Block();
+        if (b == null) { return 0; }
+        return b.Raw() + this.cur.ValOff();
+    }
+}

@@ -1,6 +1,6 @@
+using System.Reflection;
 using System;
 using Zan.Data;
-using System.Reflection;
 using Zan.Json;
 
 namespace Zan.Data.Orm;
@@ -431,4 +431,8 @@ public class Meta {
         return sb.ToString();
     }
 
+}
+
+internal class MetaCache<T> {
+    public static Meta Meta = null;
 }
