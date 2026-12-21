@@ -32,7 +32,7 @@ public partial class RedisClient {
     private const int MaxRetainedReceiveBytes = 65536;
     TlsStream tls;
 
-    IRedisPoolBackend pool;
+    RedisPool pool;
     public RedisSerializer Serialize;
     public RedisDeserializer Deserialize;
     public NoticeEventHandler Notice;
@@ -282,7 +282,7 @@ public partial class RedisClient {
     }
 
     public void Close() {
-        IRedisPoolBackend p = null;
+        RedisPool p = null;
         TlsStream t = null;
         nint s = -1;
         lock (this.syncLock) {
@@ -647,7 +647,7 @@ public partial class RedisClient {
     public async RedisReply CommandAsync(List<string> args) {
         NoticeEventHandler notice = this.Notice;
         long start = notice != null ? Environment.TickCount64 : 0L;
-        IRedisPoolBackend owner = this.pool;
+        RedisPool owner = this.pool;
         Exception errEx = null;
         try {
             if (owner != null) {
@@ -706,7 +706,7 @@ public partial class RedisClient {
     public async RedisReply CommandBytesAsync(List<string> prefixArgs, byte[] binaryArg) {
         NoticeEventHandler notice = this.Notice;
         long start = notice != null ? Environment.TickCount64 : 0L;
-        IRedisPoolBackend owner = this.pool;
+        RedisPool owner = this.pool;
         Exception errEx = null;
         try {
             if (owner != null) {

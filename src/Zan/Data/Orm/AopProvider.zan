@@ -2,7 +2,7 @@ using System;
 using Zan.Data;
 namespace Zan.Data.Orm;
 
-public class AopProvider : IAop {
+public class AopProvider {
     public Action<AuditValueEventArgs> handler;
     private object syncLock;
 

@@ -86,7 +86,7 @@ public class UnitOfWork : IUnitOfWork {
     // ---- 保存点（savepoint）----
     //
     // 在一条事务里划出可回滚的子段：建立 →（写入）→ 回滚到 / 释放。
-    // 语义与 SQL 一致，见 Savepoint 与 ISavepointScope。
+    // 语义与 SQL 一致，见 Savepoint 与 IUnitOfWork。
 
     // 事务还没结束、连接还在，才能操作保存点。
     void SpCheckLive() {

@@ -4,17 +4,8 @@ using Zan.Data;
 
 namespace Zan.Data.Redis;
 
-internal interface IRedisPoolBackend {
-    async RedisClient AcquireAsync();
-    void Release(RedisClient client);
-    bool IsClosed();
-    void Close();
-    RedisSerializer GetSerializer();
-    RedisDeserializer GetDeserializer();
-}
-
 // Redis 客户端连接池：支持直接调用命令（自动借还）与 AcquireAsync/Release 手动管理。
-public partial class RedisPool : IRedisPoolBackend, IDisposable {
+public partial class RedisPool : IDisposable {
     string host;
     int port;
     int connectTimeoutMs;

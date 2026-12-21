@@ -2,7 +2,7 @@ using System;
 using Zan.Data;
 namespace Zan.Data.Orm;
 
-public class CodeFirst : ICodeFirst {
+public class CodeFirst : IDbExecutor {
     public IDbExecutor db;
 
     public CodeFirst(IDbExecutor db) {

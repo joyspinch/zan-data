@@ -105,8 +105,8 @@ public class ZanSql : IZanSql {
         return new ZanSql(pool);
     }
 
-    public ICodeFirst CodeFirst() { return new CodeFirst(this); }
-    public IAop Aop() { return this.aop; }
+    public CodeFirst CodeFirst() { return new CodeFirst(this); }
+    public AopProvider Aop() { return this.aop; }
 
     // 属性风格访问 CodeFirst。
     public CodeFirst CodeFirstProperty { get { return new CodeFirst(this); } }

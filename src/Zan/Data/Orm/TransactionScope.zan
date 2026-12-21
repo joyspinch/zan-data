@@ -107,7 +107,7 @@ public class TransactionScope {
 
     // ---- 保存点（转发给工作单元）----
     //
-    // 作用域里的保存点就是工作单元的保存点：转发即可，语义见 ISavepointScope。
+    // 作用域里的保存点就是工作单元的保存点：转发即可，语义见 IUnitOfWork。
 
     void SpCheckLive() {
         if (this.disposed) {
