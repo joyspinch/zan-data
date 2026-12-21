@@ -34,6 +34,36 @@ public class DbParams {
         return this;
     }
 
+    // 追加一个整数参数（静态重载直达，兼容旧 AddInt）。
+    public DbParams Add(int val) {
+        push(DbParams.KindInt, "", (long)val, 0.0);
+        return this;
+    }
+
+    // 追加一个 64 位整数参数（静态重载直达，兼容旧 AddLong）。
+    public DbParams Add(long val) {
+        push(DbParams.KindInt, "", val, 0.0);
+        return this;
+    }
+
+    // 追加一个双精度浮点参数（静态重载直达，兼容旧 AddDouble）。
+    public DbParams Add(double val) {
+        push(DbParams.KindDouble, "", 0, val);
+        return this;
+    }
+
+    // 追加一个布尔参数（按 1/0 整数绑定）。
+    public DbParams Add(bool val) {
+        push(DbParams.KindInt, "", val ? 1L : 0L, 0.0);
+        return this;
+    }
+
+    // 追加一个布尔参数（显式别名）。
+    public DbParams AddBool(bool val) {
+        push(DbParams.KindInt, "", val ? 1L : 0L, 0.0);
+        return this;
+    }
+
     // 追加一个整数参数。
     public DbParams AddInt(int val) {
         push(DbParams.KindInt, "", (long)val, 0.0);
@@ -56,6 +86,72 @@ public class DbParams {
     public DbParams AddNull() {
         push(DbParams.KindNull, "", 0, 0.0);
         return this;
+    }
+
+    // 单态化泛型参数追加（供一行式 DbParams.Of(...) 零装箱直写）。
+    public DbParams AddValue<T>(T val) {
+        if (typeof(T) == typeof(int)) { return this.AddInt((int)(object)val); }
+        if (typeof(T) == typeof(long)) { return this.AddLong((long)(object)val); }
+        if (typeof(T) == typeof(bool)) { return this.AddBool((bool)(object)val); }
+        if (typeof(T) == typeof(double)) { return this.AddDouble((double)(object)val); }
+        if (typeof(T) == typeof(float)) { return this.AddDouble((double)(float)(object)val); }
+        if (typeof(T) == typeof(short)) { return this.AddInt((int)(short)(object)val); }
+        if (typeof(T) == typeof(byte)) { return this.AddInt((int)(byte)(object)val); }
+        if (typeof(T) == typeof(string)) { return this.Add((string)(object)val); }
+        if ((object)val == null) { return this.AddNull(); }
+        return this.Add(Convert.ToString(val));
+    }
+
+    // 一行式参数表构造（1..6 参数零仪式感直传）。
+    public static DbParams Of<T1>(T1 v1) {
+        DbParams p = new DbParams();
+        p.AddValue<T1>(v1);
+        return p;
+    }
+
+    public static DbParams Of<T1, T2>(T1 v1, T2 v2) {
+        DbParams p = new DbParams();
+        p.AddValue<T1>(v1);
+        p.AddValue<T2>(v2);
+        return p;
+    }
+
+    public static DbParams Of<T1, T2, T3>(T1 v1, T2 v2, T3 v3) {
+        DbParams p = new DbParams();
+        p.AddValue<T1>(v1);
+        p.AddValue<T2>(v2);
+        p.AddValue<T3>(v3);
+        return p;
+    }
+
+    public static DbParams Of<T1, T2, T3, T4>(T1 v1, T2 v2, T3 v3, T4 v4) {
+        DbParams p = new DbParams();
+        p.AddValue<T1>(v1);
+        p.AddValue<T2>(v2);
+        p.AddValue<T3>(v3);
+        p.AddValue<T4>(v4);
+        return p;
+    }
+
+    public static DbParams Of<T1, T2, T3, T4, T5>(T1 v1, T2 v2, T3 v3, T4 v4, T5 v5) {
+        DbParams p = new DbParams();
+        p.AddValue<T1>(v1);
+        p.AddValue<T2>(v2);
+        p.AddValue<T3>(v3);
+        p.AddValue<T4>(v4);
+        p.AddValue<T5>(v5);
+        return p;
+    }
+
+    public static DbParams Of<T1, T2, T3, T4, T5, T6>(T1 v1, T2 v2, T3 v3, T4 v4, T5 v5, T6 v6) {
+        DbParams p = new DbParams();
+        p.AddValue<T1>(v1);
+        p.AddValue<T2>(v2);
+        p.AddValue<T3>(v3);
+        p.AddValue<T4>(v4);
+        p.AddValue<T5>(v5);
+        p.AddValue<T6>(v6);
+        return p;
     }
 
     // 参数数量。

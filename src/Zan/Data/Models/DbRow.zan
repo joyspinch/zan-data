@@ -105,6 +105,42 @@ public class DbRow {
         return false;
     }
 
+    // 默认值推导静态重载：NULL 或列越界时返回 fallback。
+    public string Get(int col, string fallback = "") {
+        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+            return fallback;
+        }
+        return this.GetString(col);
+    }
+
+    public int Get(int col, int fallback) {
+        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+            return fallback;
+        }
+        return this.GetInt(col);
+    }
+
+    public long Get(int col, long fallback) {
+        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+            return fallback;
+        }
+        return this.GetLong(col);
+    }
+
+    public double Get(int col, double fallback) {
+        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+            return fallback;
+        }
+        return this.GetDouble(col);
+    }
+
+    public bool Get(int col, bool fallback) {
+        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+            return fallback;
+        }
+        return this.GetBool(col);
+    }
+
     internal static bool TextBoolean(string val) {
         return val != null && (val == "1" || val == "true" || val == "True" || val == "TRUE" || val == "t" || val == "T");
     }

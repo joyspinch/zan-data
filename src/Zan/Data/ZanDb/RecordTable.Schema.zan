@@ -571,9 +571,9 @@ public partial class RecordTable {
     }
 
     private void VerifyMapUniqueLocked(string idxName, Dictionary<string, List<int>> map) {
-        List<string> keys = map.Keys;
-        for (int i = 0; i < keys.Count; i = i + 1) {
-            List<int> ids = map[keys[i]];
+        foreach (string mk in map) {
+            List<int> ids = null;
+            if (!map.TryGetValue(mk, out ids) || ids == null) { continue; }
             int activeCount = 0;
             for (int j = 0; j < ids.Count; j = j + 1) {
                 if (!this.tombstones.ContainsKey(ids[j])) {
@@ -707,9 +707,7 @@ public partial class RecordTable {
 
     internal void ValidateUniqueForRowLocked(RecordRow r, int ignoreId) {
         if (this.uniqueIndexes == null || this.uniqueIndexes.Count == 0) { return; }
-        List<string> uNames = this.uniqueIndexes.Keys;
-        for (int i = 0; i < uNames.Count; i = i + 1) {
-            string idxName = uNames[i];
+        foreach (string idxName in this.uniqueIndexes) {
             Dictionary<string, List<int>> map = null;
             if (!this.indexes.TryGetValue(idxName, out map)) { continue; }
             string key = this.ExtractIndexKeyByNameLocked(r, idxName);
@@ -728,9 +726,7 @@ public partial class RecordTable {
 
     internal void ValidateUniqueForBatchLocked(List<RecordRow> rows) {
         if (this.uniqueIndexes == null || this.uniqueIndexes.Count == 0 || rows == null) { return; }
-        List<string> uNames = this.uniqueIndexes.Keys;
-        for (int i = 0; i < uNames.Count; i = i + 1) {
-            string idxName = uNames[i];
+        foreach (string idxName in this.uniqueIndexes) {
             Dictionary<string, List<int>> map = null;
             if (!this.indexes.TryGetValue(idxName, out map)) { continue; }
             HashSet<string> seenInBatch = new HashSet<string>();
@@ -768,10 +764,8 @@ public partial class RecordTable {
                 finalRows[op.id] = op.row;
             }
         }
-        List<string> uNames = this.uniqueIndexes.Keys;
         List<int> liveTxIds = finalRows.Keys;
-        for (int i = 0; i < uNames.Count; i = i + 1) {
-            string idxName = uNames[i];
+        foreach (string idxName in this.uniqueIndexes) {
             Dictionary<string, List<int>> map = null;
             if (!this.indexes.TryGetValue(idxName, out map)) { continue; }
             HashSet<string> seenInTx = new HashSet<string>();

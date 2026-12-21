@@ -137,9 +137,9 @@ public class Bm25Index {
         state.PutInt("nextOrder", nextOrder);
         state.Put("tokenizer", tokenizer.ExportState());
         JsonValue docs = JsonValue.NewArray();
-        List<int> ids = documents.Keys;
-        for (int i = 0; i < ids.Count; i = i + 1) {
-            Bm25Document document = documents[ids[i]];
+        foreach (int docId in documents) {
+            Bm25Document document = null;
+            if (!documents.TryGetValue(docId, out document) || document == null) { continue; }
             JsonValue doc = JsonValue.NewObject();
             doc.PutInt("id", document.id);
             doc.PutInt("order", document.order);

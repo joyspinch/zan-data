@@ -56,11 +56,17 @@ public partial class RedisClient {
 
     public async T GetObjectAsync<T>(string key) {
         string raw = await this.GetAsync(key);
-        if (raw == null || raw == "") { return (T)(object)null; }
+        if (raw == null || raw == "") { return default(T); }
         return this.DeserializeObject<T>(raw);
     }
 
     public async T GetAsync<T>(string key) { return await this.GetObjectAsync<T>(key); }
+
+    public async T GetJsonAsync<T>(string key) { return await this.GetObjectAsync<T>(key); }
+
+    public async bool SetJsonAsync<T>(string key, T val, int expireSeconds = 0) {
+        return await this.SetAsync<T>(key, val, expireSeconds);
+    }
 
     public async byte[] GetBytesAsync(string key) {
         RedisReply r = await this.CommandAsync2("GET", key);
@@ -122,27 +128,27 @@ public partial class RedisClient {
     }
 
     public async bool SetAsync<T>(string key, T val) {
-        return await this.SetAsync(key, this.SerializeObject((object)val));
+        return await this.SetAsync(key, this.SerializeValue<T>(val));
     }
 
     public async bool SetAsync<T>(string key, T val, int expireSeconds) {
-        return await this.SetAsync(key, this.SerializeObject((object)val), expireSeconds);
+        return await this.SetAsync(key, this.SerializeValue<T>(val), expireSeconds);
     }
 
     public async bool SetAsync<T>(string key, T val, int expireSeconds, bool nx, bool xx) {
-        return await this.SetAsync(key, this.SerializeObject((object)val), expireSeconds, nx, xx);
+        return await this.SetAsync(key, this.SerializeValue<T>(val), expireSeconds, nx, xx);
     }
 
     public async bool SetExAsync<T>(string key, int seconds, T val) {
-        return await this.SetExAsync(key, seconds, this.SerializeObject((object)val));
+        return await this.SetExAsync(key, seconds, this.SerializeValue<T>(val));
     }
 
     public async bool SetNxAsync<T>(string key, T val) {
-        return await this.SetNxAsync(key, this.SerializeObject((object)val));
+        return await this.SetNxAsync(key, this.SerializeValue<T>(val));
     }
 
     public async bool SetNxAsync<T>(string key, T val, int expireSeconds) {
-        return await this.SetNxAsync(key, this.SerializeObject((object)val), expireSeconds);
+        return await this.SetNxAsync(key, this.SerializeValue<T>(val), expireSeconds);
     }
 
     public async bool SetBytesAsync(string key, byte[] val) {
@@ -180,11 +186,11 @@ public partial class RedisClient {
 
     public async bool MSetAsync(Dictionary<string, string> dict) {
         if (dict == null || dict.Count == 0) { return false; }
-        List<RedisEntry> entries = new List<RedisEntry>();
-        List<string> keys = dict.Keys;
-        for (int i = 0; i < keys.Count; i = i + 1) {
-            string k = keys[i];
-            entries.Add(new RedisEntry(k, dict[k]));
+        List<RedisEntry> entries = new List<RedisEntry>(dict.Count);
+        foreach (string k in dict) {
+            string v = "";
+            dict.TryGetValue(k, out v);
+            entries.Add(new RedisEntry(k, v));
         }
         return await this.MSetEntriesAsync(entries);
     }
@@ -375,7 +381,7 @@ public partial class RedisClient {
     }
 
     public async long HSetAsync<T>(string key, string field, T value) {
-        return await this.HSetAsync(key, field, this.SerializeObject((object)value));
+        return await this.HSetAsync(key, field, this.SerializeValue<T>(value));
     }
 
     public async bool HSetNxAsync(string key, string field, string value) {
@@ -385,7 +391,7 @@ public partial class RedisClient {
     }
 
     public async bool HSetNxAsync<T>(string key, string field, T value) {
-        return await this.HSetNxAsync(key, field, this.SerializeObject((object)value));
+        return await this.HSetNxAsync(key, field, this.SerializeValue<T>(value));
     }
 
     public async string HGetAsync(string key, string field) {
@@ -395,7 +401,7 @@ public partial class RedisClient {
 
     public async T HGetObjectAsync<T>(string key, string field) {
         string raw = await this.HGetAsync(key, field);
-        if (raw == null || raw == "") { return (T)(object)null; }
+        if (raw == null || raw == "") { return default(T); }
         return this.DeserializeObject<T>(raw);
     }
 
@@ -409,12 +415,14 @@ public partial class RedisClient {
 
     public async bool HMSetAsync(string key, Dictionary<string, string> dict) {
         if (dict == null || dict.Count == 0) { return false; }
-        List<string> args = new List<string>{ "HMSET", key };
-        List<string> keys = dict.Keys;
-        for (int i = 0; i < keys.Count; i = i + 1) {
-            string f = keys[i];
+        List<string> args = new List<string>(dict.Count * 2 + 2);
+        args.Add("HMSET");
+        args.Add(key);
+        foreach (string f in dict) {
+            string v = "";
+            dict.TryGetValue(f, out v);
             args.Add(f);
-            args.Add(dict[f]);
+            args.Add(v);
         }
         RedisReply r = await this.CommandAsync(args);
         return r.AsString() == "OK";

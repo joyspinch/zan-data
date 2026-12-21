@@ -531,13 +531,11 @@ public partial class ZanStore {
     }
 
     public void MergeTxOverlay() {
-        List<string> dk = this.txDel.Keys;
-        for (int i = 0; i < dk.Count; i = i + 1) { this.ApplyRecord(2, dk[i], ""); }
-        List<string> pk = this.txPut.Keys;
-        for (int i = 0; i < pk.Count; i = i + 1) {
+        foreach (string dk in this.txDel) { this.ApplyRecord(2, dk, ""); }
+        foreach (string pk in this.txPut) {
             string v = "";
-            this.txPut.TryGetValue(pk[i], out v);
-            this.ApplyRecord(1, pk[i], v);
+            this.txPut.TryGetValue(pk, out v);
+            this.ApplyRecord(1, pk, v);
         }
         this.txDel.Clear();
         this.txPut.Clear();

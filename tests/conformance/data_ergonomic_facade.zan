@@ -1,0 +1,85 @@
+using System;
+using Zan.Data;
+using Zan.Data.Firebird;
+using Zan.Data.Redis;
+using Zan.Data.Sqlite;
+
+class CachedProfile {
+    public long id;
+    public string name;
+    public bool vip;
+}
+
+class Program {
+    static void Check(bool ok, string msg) {
+        if (!ok) { throw new Exception("FAIL: " + msg); }
+    }
+
+    static void Main() {
+        // 1. DbParams.Add static overloads & 1-line DbParams.Of(...)
+        DbParams p1 = new DbParams().Add("alice").Add(42).Add(9000000000L).Add(3.5).Add(true).AddNull();
+        Program.Check(p1.Count() == 6, "p1 count");
+        Program.Check(p1.TextAt(0) == "alice", "p1 text");
+        Program.Check(p1.IntAt(1) == 42L, "p1 int");
+        Program.Check(p1.IntAt(2) == 9000000000L, "p1 long");
+        Program.Check(p1.DoubleAt(3) == 3.5, "p1 double");
+        Program.Check(p1.IntAt(4) == 1L, "p1 bool");
+        Program.Check(p1.IsNull(5), "p1 null");
+
+        DbParams p2 = DbParams.Of(1001L, "bob", 88.25, true);
+        Program.Check(p2.Count() == 4, "p2 count");
+        Program.Check(p2.IntAt(0) == 1001L && p2.TextAt(1) == "bob" && p2.DoubleAt(2) == 88.25 && p2.IntAt(3) == 1L, "p2 values");
+
+        // 2. Real SQLite round-trip with DbParams.Of & DbResult.Get / DbRow.Get fallbacks
+        SqliteConnection db = SqliteConnection.Open(":memory:");
+        try {
+            db.Execute("CREATE TABLE acct (id INTEGER PRIMARY KEY, name TEXT, score REAL, active INTEGER, note TEXT)");
+            db.Execute("INSERT INTO acct (id, name, score, active, note) VALUES (?, ?, ?, ?, ?)",
+                       DbParams.Of(77L, "zoe", 95.5, true, (string)null));
+
+            DbResult res = db.Query("SELECT id, name, score, active, note FROM acct WHERE id = ? AND active = ?",
+                                    DbParams.Of(77L, true));
+            Program.Check(res.RowCount() == 1, "sqlite row count");
+            Program.Check(res.GetLong(0, "id") == 77L, "GetLong by name");
+            Program.Check(res.GetString(0, "name") == "zoe", "GetString by name");
+            Program.Check(res.GetDouble(0, "score") == 95.5, "GetDouble by name");
+            Program.Check(res.GetBool(0, "active") == true, "GetBool by name");
+            Program.Check(res.IsNullByName(0, "note"), "note is null");
+            Program.Check(res.Get(0, "note", "fallback-note") == "fallback-note", "null column fallback");
+            Program.Check(res.Get(0, "missing_col", 123) == 123, "missing column int fallback");
+            Program.Check(res.Get(0, "score", 0.0) == 95.5, "non-null double Get");
+
+            DbRow row = res.RowAt(0);
+            Program.Check(row != null, "DbRow present");
+            if (row != null) {
+                Program.Check(row.Get(4, "row-fallback") == "row-fallback", "DbRow null fallback");
+                Program.Check(row.Get(0, 0L) == 77L && row.Get(3, false) == true, "DbRow typed Get");
+            }
+        } finally {
+            db.Close();
+        }
+
+        // 3. RedisClient default AOT JSON codec + zero W2209 cycle warning
+        RedisClient cli = new RedisClient();
+        CachedProfile prof = new CachedProfile();
+        prof.id = 8801L;
+        prof.name = "neo";
+        prof.vip = true;
+        string encoded = cli.SerializeValue<CachedProfile>(prof);
+        CachedProfile decoded = cli.DeserializeObject<CachedProfile>(encoded);
+        Program.Check(decoded != null && decoded.id == 8801L && decoded.name == "neo" && decoded.vip, "redis default json codec");
+        Program.Check(cli.SerializeValue<string>("plain") == "plain", "redis plain string passthrough");
+        Program.Check(cli.DeserializeObject<string>("plain") == "plain", "redis plain string decode");
+        cli.Close();
+
+        // 4. FbSrp S0203 clean handshake init
+        FbSrp srp = FbSrp.Create();
+        Program.Check(srp != null, "FbSrp create");
+        if (srp != null) {
+            Program.Check(srp.PublicHex().Length > 0, "FbSrp public hex");
+            srp.Release();
+        }
+
+        Console.WriteLine("data_ergonomic_facade PASS");
+    }
+}

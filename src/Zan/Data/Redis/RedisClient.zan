@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Zan.Json;
 using Zan.Net.Sockets;
 using Zan.Net.Tls;
 using Zan.Data.Redis;
@@ -128,14 +129,32 @@ public partial class RedisClient {
         return Convert.ToString(obj);
     }
 
+    public string SerializeValue<T>(T val) {
+        if ((object)val == null) { return ""; }
+        if (this.Serialize != null) { return this.Serialize((object)val); }
+        if (this.pool != null) {
+            RedisSerializer ps = this.pool.GetSerializer();
+            if (ps != null) { return ps((object)val); }
+        }
+        if (typeof(T) == typeof(string)) { return (string)(object)val; }
+        return Json.Serialize<T>(val);
+    }
+
     public T DeserializeObject<T>(string val) {
-        if (val == null) { return (T)(object)null; }
+        if (val == null || val.Length == 0) { return default(T); }
         if (this.Deserialize != null) { return (T)this.Deserialize(val, typeof(T)); }
         if (this.pool != null) {
             RedisDeserializer pd = this.pool.GetDeserializer();
             if (pd != null) { return (T)pd(val, typeof(T)); }
         }
-        return (T)(object)val;
+        if (typeof(T) == typeof(string)) {
+            string s = "";
+            if (val.Length >= 2 && (val[0] & 255) == 34 && Json.TryDeserialize<string>(val, out s)) {
+                return (T)(object)s;
+            }
+            return (T)(object)val;
+        }
+        return Json.Deserialize<T>(val);
     }
 
     void initPool(RedisOptions opt) {
@@ -766,6 +785,22 @@ public partial class RedisClient {
         RedisReply r = await this.readReply();
         if (r.IsError()) { this.lastError = r.str; }
         return r;
+    }
+
+    public async RedisReply CommandAsync(string a0) {
+        return await this.CommandAsync(new List<string>{ a0 });
+    }
+
+    public async RedisReply CommandAsync(string a0, string a1) {
+        return await this.CommandAsync(new List<string>{ a0, a1 });
+    }
+
+    public async RedisReply CommandAsync(string a0, string a1, string a2) {
+        return await this.CommandAsync(new List<string>{ a0, a1, a2 });
+    }
+
+    public async RedisReply CommandAsync(string a0, string a1, string a2, string a3) {
+        return await this.CommandAsync(new List<string>{ a0, a1, a2, a3 });
     }
 
     public async RedisReply CommandAsync1(string a0) {

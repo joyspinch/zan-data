@@ -100,10 +100,9 @@ public class CollectionSearch {
     public void AuditSnapshots(List<string> problems) {
         Mutex.Lock(this.smtx);
         try {
-        List<string> cacheKeys = this.states.Keys;
-        for (int i = 0; i < cacheKeys.Count; i = i + 1) {
+        foreach (string ck in this.states) {
             CollectionSearchState st = null;
-            if (!this.states.TryGetValue(cacheKeys[i], out st) || st == null) { continue; }
+            if (!this.states.TryGetValue(ck, out st) || st == null) { continue; }
             string headKey = this.IndexPrefix(st.kind, st.field) + "snapshot";
             string raw = this.kv.Get(headKey);
             if (raw == "") {
@@ -612,8 +611,11 @@ public class CollectionSearch {
             scores.TryGetValue(vectorHits[i].id, out old);
             scores[vectorHits[i].id] = old + 1.0 / (61 + i);
         }
-        List<int> ids = scores.Keys;
-        for (int i = 0; i < ids.Count; i = i + 1) { result.Add(new HybridHit(ids[i], scores[ids[i]])); }
+        foreach (int hid in scores) {
+            double sc = 0.0;
+            scores.TryGetValue(hid, out sc);
+            result.Add(new HybridHit(hid, sc));
+        }
         CollectionSearch.SortHits(result, 0, result.Count - 1);
         while (result.Count > k) { result.RemoveAt(result.Count - 1); }
         return result;

@@ -178,8 +178,10 @@ public class RecordQuery {
             }
             total.AddRow(this, row, value);
         }, true);
-        List<string> keys = groups.Keys;
-        for (int i = 0; i < keys.Count; i++) { sums[keys[i]] = groups[keys[i]].Value(); }
+        foreach (string gk in groups) {
+            RecordDoubleSum acc = null;
+            if (groups.TryGetValue(gk, out acc) && acc != null) { sums[gk] = acc.Value(); }
+        }
         return sums;
     }
 
@@ -658,9 +660,9 @@ public class RecordQuery {
         if (eqMap.Count == 0) { return null; }
 
         List<int> best = null;
-        List<string> compNames = this.table.compositeIndexes.Keys;
-        for (int i = 0; i < compNames.Count; i = i + 1) {
-            List<string> cols = this.table.compositeIndexes[compNames[i]];
+        foreach (string compName in this.table.compositeIndexes) {
+            List<string> cols = null;
+            if (!this.table.compositeIndexes.TryGetValue(compName, out cols) || cols == null) { continue; }
             int m = cols.Count;
             if (m < 2) { continue; }
             bool allPrefixEq = true;

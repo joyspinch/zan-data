@@ -34,7 +34,7 @@ public class FbSrp {
     // 操作系统随机源不可用时返回 null——可猜测的指数会
     // 把会话拱手让人，因此不做回退。
     public static FbSrp Create() {
-        byte[] r = RandomNumberGenerator.GetBytes(FbSrp.PRIVATE_BYTES);
+        byte[]? r = RandomNumberGenerator.GetBytes(FbSrp.PRIVATE_BYTES);
         if (r == null || r.Length < FbSrp.PRIVATE_BYTES) { return null; }
         BigInt a = BigInt.FromBytesBE(r, FbSrp.PRIVATE_BYTES);
         return FbSrp.FromPrivate(a);

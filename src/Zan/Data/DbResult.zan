@@ -142,6 +142,82 @@ public class DbResult {
         return "";
     }
 
+    // 按列名读取类型化值。
+    public string GetString(int row, string columnName) {
+        return GetByName(row, columnName);
+    }
+
+    public int GetInt(int row, string columnName) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? GetInt(row, col) : 0;
+    }
+
+    public long GetLong(int row, string columnName) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? GetLong(row, col) : 0L;
+    }
+
+    public double GetDouble(int row, string columnName) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? GetDouble(row, col) : 0.0;
+    }
+
+    public bool GetBool(int row, string columnName) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? GetBool(row, col) : false;
+    }
+
+    // 默认值推导静态重载（按列索引或列名取值，SQL NULL 或越界时返回 fallback）。
+    public string Get(int row, int col, string fallback = "") {
+        if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
+        return fallback;
+    }
+
+    public int Get(int row, int col, int fallback) {
+        if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
+        return fallback;
+    }
+
+    public long Get(int row, int col, long fallback) {
+        if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
+        return fallback;
+    }
+
+    public double Get(int row, int col, double fallback) {
+        if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
+        return fallback;
+    }
+
+    public bool Get(int row, int col, bool fallback) {
+        if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
+        return fallback;
+    }
+
+    public string Get(int row, string columnName, string fallback = "") {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? Get(row, col, fallback) : fallback;
+    }
+
+    public int Get(int row, string columnName, int fallback) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? Get(row, col, fallback) : fallback;
+    }
+
+    public long Get(int row, string columnName, long fallback) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? Get(row, col, fallback) : fallback;
+    }
+
+    public double Get(int row, string columnName, double fallback) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? Get(row, col, fallback) : fallback;
+    }
+
+    public bool Get(int row, string columnName, bool fallback) {
+        int col = GetColumnIndex(columnName);
+        return col >= 0 ? Get(row, col, fallback) : fallback;
+    }
+
     // 按列名获取列索引。内部带有懒加载字典索引缓存，将大数据量高频调用从 O(N) 线性扫描降为 O(1)。
     public int GetColumnIndex(string name) {
         if (name == null) { return -1; }

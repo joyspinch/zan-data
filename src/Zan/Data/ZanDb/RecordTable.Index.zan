@@ -76,9 +76,7 @@ public partial class RecordTable {
         }
         // 同步维护复合索引
         if (this.compositeIndexes != null && this.compositeIndexes.Count > 0) {
-            List<string> compNames = this.compositeIndexes.Keys;
-            for (int c = 0; c < compNames.Count; c = c + 1) {
-                string idxName = compNames[c];
+            foreach (string idxName in this.compositeIndexes) {
                 Dictionary<string, List<int>> idx = null;
                 if (!this.indexes.TryGetValue(idxName, out idx)) { continue; }
                 string key = this.ExtractCompositeKeyLocked(r, this.compositeIndexes[idxName]);
@@ -161,9 +159,7 @@ public partial class RecordTable {
         }
         // 同步从复合索引摘除
         if (this.compositeIndexes != null && this.compositeIndexes.Count > 0) {
-            List<string> compNames = this.compositeIndexes.Keys;
-            for (int c = 0; c < compNames.Count; c = c + 1) {
-                string idxName = compNames[c];
+            foreach (string idxName in this.compositeIndexes) {
                 Dictionary<string, List<int>> idx = null;
                 if (!this.indexes.TryGetValue(idxName, out idx)) { continue; }
                 string key = this.ExtractCompositeKeyLocked(r, this.compositeIndexes[idxName]);
@@ -374,10 +370,9 @@ public partial class RecordTable {
         if (col != null && this.indexes.ContainsKey(col.name)) {
             return col.name;
         }
-        List<string> keys = this.indexes.Keys;
-        for (int i = 0; i < keys.Count; i = i + 1) {
-            if (RecordTable.EqualsAsciiIgnoreCase(keys[i], colName)) {
-                return keys[i];
+        foreach (string ik in this.indexes) {
+            if (RecordTable.EqualsAsciiIgnoreCase(ik, colName)) {
+                return ik;
             }
         }
         return null;
@@ -453,9 +448,7 @@ public partial class RecordTable {
             Dictionary<string, List<int>> index = null;
             if (!this.indexes.TryGetValue(col.name, out index)) { return null; }
             Dictionary<string, int> counts = new Dictionary<string, int>();
-            List<string> keys = index.Keys;
-            for (int i = 0; i < keys.Count; i++) {
-                string encoded = keys[i];
+            foreach (string encoded in index) {
                 int count = this.CountLiveIdsLocked(index[encoded], false);
                 if (count == 0) { continue; }
                 string key = RecordTable.GroupKey(col.dataType, encoded);
@@ -612,9 +605,8 @@ public partial class RecordTable {
                 if (this.indexes.ContainsKey(cn)) { saveNames.Add(cn); }
             }
             if (this.compositeIndexes != null && this.compositeIndexes.Count > 0) {
-                List<string> cNames = this.compositeIndexes.Keys;
-                for (int i = 0; i < cNames.Count; i = i + 1) {
-                    if (this.indexes.ContainsKey(cNames[i])) { saveNames.Add(cNames[i]); }
+                foreach (string cn in this.compositeIndexes) {
+                    if (this.indexes.ContainsKey(cn)) { saveNames.Add(cn); }
                 }
             }
 

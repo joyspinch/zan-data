@@ -122,22 +122,23 @@ internal class RecordJoinMap {
             Dictionary<string, List<int>> index = null;
             if (col != null && !table.indexes.TryGetValue(col.name, out index)) { return false; }
             if (this.strings != null) {
-                List<string> keys = this.strings.Keys;
-                for (int i = 0; i < keys.Count; i++) {
-                    string key = keys[i];
-                    ReadBucket(table, index, key, this.strings[key]);
+                foreach (string key in this.strings) {
+                    RecordJoinBucket bucket = null;
+                    if (this.strings.TryGetValue(key, out bucket) && bucket != null) {
+                        ReadBucket(table, index, key, bucket);
+                    }
                 }
             } else {
                 // 不同键数不等于实际命中数。仅当右表能在一次 64 KiB 块读内取完时才主动切换为扫描。
                 if (col != null && !IsText(dt) && table.totalRows >= 32 && this.numbers.Count >= table.totalRows
                     && (long)table.totalRows * (long)table.schema.rowBytes <= 65536L) { return false; }
-                List<long> keys = this.numbers.Keys;
-                for (int i = 0; i < keys.Count; i++) {
-                    long key = keys[i];
+                foreach (long key in this.numbers) {
+                    RecordJoinBucket bucket = null;
+                    if (!this.numbers.TryGetValue(key, out bucket) || bucket == null) { continue; }
                     if (col == null) {
-                        if (key > 0L && key <= (long)table.totalRows) { this.numbers[key].Add(table.GetLocked((int)key)); }
+                        if (key > 0L && key <= (long)table.totalRows) { bucket.Add(table.GetLocked((int)key)); }
                     } else {
-                        ReadBucket(table, index, IndexKey(dt, key), this.numbers[key]);
+                        ReadBucket(table, index, IndexKey(dt, key), bucket);
                     }
                 }
             }

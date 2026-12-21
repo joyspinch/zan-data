@@ -173,9 +173,10 @@ public int ScanBetween(string startKey, string endKey, StoreVisit visit) {
     // memtable 中键 ≥ startKey 的部分（每键至多一条，即最新版本），
     // 先过滤再排序：固化+归并后的常态是 memtable 为空，排序整段跳过。
     List<string> mk = new List<string>();
-    List<string> src = this.memtable.Keys;
-    for (int i = 0; i < src.Count; i = i + 1) {
-        if (String.CompareOrdinal(src[i], startKey) >= 0) { mk.Add(src[i]); }
+    if (this.memtable.Count > 0) {
+        foreach (string sk in this.memtable) {
+            if (String.CompareOrdinal(sk, startKey) >= 0) { mk.Add(sk); }
+        }
     }
     ZanStore.SortStrings(mk);
     int mi = 0;
@@ -276,7 +277,7 @@ public int ScanRows(string startKey, string endKey, ScanRowVisit visit) {
     if (startKey == null) { startKey = ""; }
     if (endKey == null) { endKey = ""; }
     if (!this.IsOpen()) { return 0; }
-    if (this.segs.Count == 1 && this.memtable.Keys.Count == 0) {
+    if (this.segs.Count == 1 && this.memtable.Count == 0) {
         SegCursor c = SegCursor.Open(this.segs[0].seg, startKey);
         try {
             ScanRow row = new ScanRow();
@@ -311,8 +312,7 @@ public int ScanRows(string startKey, string endKey, ScanRowVisit visit) {
 // 不做任何回调：单段且 memtable 无参与时走块级内核直数
 // （免游标/回调对象），否则退化为归并扫描。返回键数。
 public int CountRange(string startKey, string endKey) {
-    List<string> src = this.memtable.Keys;
-    if (this.segs.Count == 1 && src.Count == 0) {
+    if (this.segs.Count == 1 && this.memtable.Count == 0) {
         return ScanKernel(this.segs[0].seg, startKey, endKey,
         delegate(nint basePtr, int keyOff, int keyLen, int valOff, int valLen) {
             return true;
@@ -328,8 +328,7 @@ public int CountRange(string startKey, string endKey) {
 // 有未固化数据时返回 -1（调用方须退回 <see cref="ScanRows"/>
 // 字符串路径）。endKey 为空串 = 无上界。
 public int TryScanKernel(string startKey, string endKey, KernelVisit visit) {
-    List<string> src = this.memtable.Keys;
-    if (this.segs.Count != 1 || src.Count != 0) { return -1; }
+    if (this.segs.Count != 1 || this.memtable.Count != 0) { return -1; }
     return ScanKernel(this.segs[0].seg, startKey, endKey, visit);
 }
 
@@ -465,8 +464,7 @@ public int ScanPrefix(string prefix, int limit, List<KvEntry> output) {
 // 单段稳态前提与 <see cref="TryScanKernel"/> 相同，否则返回 -1。
 // 返回 visit 接受的键数。
 public int TryScanKeyKernel(string startKey, string endKey, KernelKeyVisit visit) {
-    List<string> src = this.memtable.Keys;
-    if (this.segs.Count != 1 || src.Count != 0) { return -1; }
+    if (this.segs.Count != 1 || this.memtable.Count != 0) { return -1; }
     return ScanKeyKernel(this.segs[0].seg, startKey, endKey, visit);
 }
 
