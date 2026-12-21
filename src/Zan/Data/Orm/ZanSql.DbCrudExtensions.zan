@@ -1,0 +1,483 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Linq;
+
+namespace Zan.Data.Orm;
+
+// 一跳零 SQL 强类型实体持久化扩展门面：
+// 让任何 IDbConnection / IDbExecutor / ZanSql / IUnitOfWork 直接获得零裸 SQL 的实体读写、
+// 表达式树/字段选择器查询、自适应分页、自增主键回填、单语句批量更新与智能 Save，消除手拼 SQL 与多步链式仪式感。
+public static partial class DbExtensions {
+    public static BaseRepository<T> Repo<T>(this IDbExecutor db) {
+        return BaseRepository<T>.For(db);
+    }
+
+    public static UpdateQuery<T> Update<T>(this IDbConnection db, T entity) {
+        BaseRepository<T>.StampUpdate(entity);
+        return new UpdateQuery<T>(db, Meta.For<T>()).SetSource(entity);
+    }
+
+    public static UpdateQuery<T> Update<T>(this IDbExecutor db, T entity) {
+        BaseRepository<T>.StampUpdate(entity);
+        return new UpdateQuery<T>(db, Meta.For<T>()).SetSource(entity);
+    }
+
+    // ---- 一跳主键读取与存在性判定 ----
+
+    public static T Get<T>(this IDbExecutor db, int id) {
+        return db.Select<T>().WherePk(id).First();
+    }
+
+    public static async T GetAsync<T>(this IDbExecutor db, int id) {
+        return await db.Select<T>().WherePk(id).FirstAsync();
+    }
+
+    public static T Get<T>(this IDbExecutor db, long id) {
+        return db.Select<T>().WherePk(id).First();
+    }
+
+    public static async T GetAsync<T>(this IDbExecutor db, long id) {
+        return await db.Select<T>().WherePk(id).FirstAsync();
+    }
+
+    public static T Get<T>(this IDbExecutor db, string id) {
+        return db.Select<T>().WherePk(id).First();
+    }
+
+    public static async T GetAsync<T>(this IDbExecutor db, string id) {
+        return await db.Select<T>().WherePk(id).FirstAsync();
+    }
+
+    public static List<T> GetByIds<T>(this IDbExecutor db, List<int> ids) {
+        return BaseRepository<T>.For(db).FindByIds(ids);
+    }
+
+    public static async List<T> GetByIdsAsync<T>(this IDbExecutor db, List<int> ids) {
+        return await BaseRepository<T>.For(db).FindByIdsAsync(ids);
+    }
+
+    public static List<T> GetByIds<T>(this IDbExecutor db, List<long> ids) {
+        return BaseRepository<T>.For(db).FindByIds(ids);
+    }
+
+    public static async List<T> GetByIdsAsync<T>(this IDbExecutor db, List<long> ids) {
+        return await BaseRepository<T>.For(db).FindByIdsAsync(ids);
+    }
+
+    public static List<T> GetByIds<T>(this IDbExecutor db, List<string> ids) {
+        return BaseRepository<T>.For(db).FindByIds(ids);
+    }
+
+    public static async List<T> GetByIdsAsync<T>(this IDbExecutor db, List<string> ids) {
+        return await BaseRepository<T>.For(db).FindByIdsAsync(ids);
+    }
+
+    public static bool Exists<T>(this IDbExecutor db, int id) {
+        return db.Select<T>().WherePk(id).Any();
+    }
+
+    public static async bool ExistsAsync<T>(this IDbExecutor db, int id) {
+        return await db.Select<T>().WherePk(id).AnyAsync();
+    }
+
+    public static bool Exists<T>(this IDbExecutor db, long id) {
+        return db.Select<T>().WherePk(id).Any();
+    }
+
+    public static async bool ExistsAsync<T>(this IDbExecutor db, long id) {
+        return await db.Select<T>().WherePk(id).AnyAsync();
+    }
+
+    public static bool Exists<T>(this IDbExecutor db, string id) {
+        return db.Select<T>().WherePk(id).Any();
+    }
+
+    public static async bool ExistsAsync<T>(this IDbExecutor db, string id) {
+        return await db.Select<T>().WherePk(id).AnyAsync();
+    }
+
+    // ---- 一跳列表、单行、计数、自适应深分页查询 ----
+
+    public static List<T> List<T>(this IDbExecutor db) {
+        return db.Select<T>().ToList();
+    }
+
+    public static async List<T> ListAsync<T>(this IDbExecutor db) {
+        return await db.Select<T>().ToListAsync();
+    }
+
+    public static List<T> List<T>(this IDbExecutor db, ExprNode expr) {
+        return db.Select<T>().Where(expr).ToList();
+    }
+
+    public static async List<T> ListAsync<T>(this IDbExecutor db, ExprNode expr) {
+        return await db.Select<T>().Where(expr).ToListAsync();
+    }
+
+    public static List<T> List<T>(this IDbExecutor db, Expr<T> expr) {
+        return db.Select<T>().Where(expr).ToList();
+    }
+
+    public static async List<T> ListAsync<T>(this IDbExecutor db, Expr<T> expr) {
+        return await db.Select<T>().Where(expr).ToListAsync();
+    }
+
+    public static List<T> List<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return db.Select<T>().Where(predicate).ToList();
+    }
+
+    public static async List<T> ListAsync<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return await db.Select<T>().Where(predicate).ToListAsync();
+    }
+
+    public static T First<T>(this IDbExecutor db) {
+        return db.Select<T>().First();
+    }
+
+    public static async T FirstAsync<T>(this IDbExecutor db) {
+        return await db.Select<T>().FirstAsync();
+    }
+
+    public static T First<T>(this IDbExecutor db, ExprNode expr) {
+        return db.Select<T>().Where(expr).First();
+    }
+
+    public static async T FirstAsync<T>(this IDbExecutor db, ExprNode expr) {
+        return await db.Select<T>().Where(expr).FirstAsync();
+    }
+
+    public static T First<T>(this IDbExecutor db, Expr<T> expr) {
+        return db.Select<T>().Where(expr).First();
+    }
+
+    public static async T FirstAsync<T>(this IDbExecutor db, Expr<T> expr) {
+        return await db.Select<T>().Where(expr).FirstAsync();
+    }
+
+    public static T First<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return db.Select<T>().Where(predicate).First();
+    }
+
+    public static async T FirstAsync<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return await db.Select<T>().Where(predicate).FirstAsync();
+    }
+
+    public static int Count<T>(this IDbExecutor db) {
+        return db.Select<T>().Count();
+    }
+
+    public static async int CountAsync<T>(this IDbExecutor db) {
+        return await db.Select<T>().CountAsync();
+    }
+
+    public static int Count<T>(this IDbExecutor db, ExprNode expr) {
+        return db.Select<T>().Where(expr).Count();
+    }
+
+    public static async int CountAsync<T>(this IDbExecutor db, ExprNode expr) {
+        return await db.Select<T>().Where(expr).CountAsync();
+    }
+
+    public static int Count<T>(this IDbExecutor db, Expr<T> expr) {
+        return db.Select<T>().Where(expr).Count();
+    }
+
+    public static async int CountAsync<T>(this IDbExecutor db, Expr<T> expr) {
+        return await db.Select<T>().Where(expr).CountAsync();
+    }
+
+    public static int Count<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return db.Select<T>().Where(predicate).Count();
+    }
+
+    public static async int CountAsync<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return await db.Select<T>().Where(predicate).CountAsync();
+    }
+
+    public static bool Any<T>(this IDbExecutor db) {
+        return db.Select<T>().Any();
+    }
+
+    public static async bool AnyAsync<T>(this IDbExecutor db) {
+        return await db.Select<T>().AnyAsync();
+    }
+
+    public static bool Any<T>(this IDbExecutor db, ExprNode expr) {
+        return db.Select<T>().Where(expr).Any();
+    }
+
+    public static async bool AnyAsync<T>(this IDbExecutor db, ExprNode expr) {
+        return await db.Select<T>().Where(expr).AnyAsync();
+    }
+
+    public static bool Any<T>(this IDbExecutor db, Expr<T> expr) {
+        return db.Select<T>().Where(expr).Any();
+    }
+
+    public static async bool AnyAsync<T>(this IDbExecutor db, Expr<T> expr) {
+        return await db.Select<T>().Where(expr).AnyAsync();
+    }
+
+    public static bool Any<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return db.Select<T>().Where(predicate).Any();
+    }
+
+    public static async bool AnyAsync<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return await db.Select<T>().Where(predicate).AnyAsync();
+    }
+
+    public static PageResult<T> Page<T>(this IDbExecutor db, int page, int pageSize) {
+        return db.Select<T>().ToPageAuto(page, pageSize);
+    }
+
+    public static async PageResult<T> PageAsync<T>(this IDbExecutor db, int page, int pageSize) {
+        return await db.Select<T>().ToPageAutoAsync(page, pageSize);
+    }
+
+    // ---- 一跳写入、自增主键回填、单语句批量更新与智能 Save ----
+
+    public static int Add<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        BaseRepository<T>.StampCreate(entity);
+        return db.Insert<T>(entity).ExecuteAffrows();
+    }
+
+    public static async int AddAsync<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        BaseRepository<T>.StampCreate(entity);
+        return await db.Insert<T>(entity).ExecuteAffrowsAsync();
+    }
+
+    public static int AddId<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        BaseRepository<T>.StampCreate(entity);
+        int newId = db.Insert<T>(entity).ExecuteIdentity();
+        if (newId > 0) {
+            Meta.For<T>().BackfillIdentityObject((object)entity, (long)newId);
+        }
+        return newId;
+    }
+
+    public static async int AddIdAsync<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        BaseRepository<T>.StampCreate(entity);
+        int newId = await db.Insert<T>(entity).ExecuteIdentityAsync();
+        if (newId > 0) {
+            Meta.For<T>().BackfillIdentityObject((object)entity, (long)newId);
+        }
+        return newId;
+    }
+
+    public static int AddBatch<T>(this IDbExecutor db, List<T> entities, int chunkSize = 500) {
+        return BaseRepository<T>.For(db).InsertBatchChunked(entities, chunkSize);
+    }
+
+    public static async int AddBatchAsync<T>(this IDbExecutor db, List<T> entities, int chunkSize = 500) {
+        return await BaseRepository<T>.For(db).InsertBatchChunkedAsync(entities, chunkSize);
+    }
+
+    public static int Modify<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        BaseRepository<T>.StampUpdate(entity);
+        return db.Update<T>().SetSource(entity).ExecuteAffrows();
+    }
+
+    public static async int ModifyAsync<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        BaseRepository<T>.StampUpdate(entity);
+        return await db.Update<T>().SetSource(entity).ExecuteAffrowsAsync();
+    }
+
+    public static int ModifyBatch<T>(this IDbExecutor db, List<T> entities, int chunkSize = 200) {
+        return BaseRepository<T>.For(db).UpdateBatchCase(entities, chunkSize);
+    }
+
+    public static async int ModifyBatchAsync<T>(this IDbExecutor db, List<T> entities, int chunkSize = 200) {
+        return await BaseRepository<T>.For(db).UpdateBatchCaseAsync(entities, chunkSize);
+    }
+
+    public static int Save<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        Meta m = Meta.For<T>();
+        bool isStr = false;
+        long intPk = 0L;
+        string strPk = "";
+        if (!m.TryReadSinglePk((object)entity, out isStr, out intPk, out strPk)) {
+            int upd = db.Modify<T>(entity);
+            return upd > 0 ? upd : db.Add<T>(entity);
+        }
+        Col pk = m.SinglePkCol;
+        if (!isStr) {
+            if (pk.IsIdent) {
+                if (intPk <= 0L) {
+                    int id = db.AddId<T>(entity);
+                    return id > 0 ? 1 : 0;
+                }
+                return db.Modify<T>(entity);
+            }
+            if (intPk <= 0L || !db.WithDeletedExistsInt<T>(intPk)) {
+                return db.Add<T>(entity);
+            }
+            return db.Modify<T>(entity);
+        }
+        if (strPk.Length == 0 || !db.WithDeletedExistsStr<T>(strPk)) {
+            return db.Add<T>(entity);
+        }
+        return db.Modify<T>(entity);
+    }
+
+    public static async int SaveAsync<T>(this IDbExecutor db, T entity) {
+        if (entity == null) { return 0; }
+        Meta m = Meta.For<T>();
+        bool isStr = false;
+        long intPk = 0L;
+        string strPk = "";
+        if (!m.TryReadSinglePk((object)entity, out isStr, out intPk, out strPk)) {
+            int upd = await db.ModifyAsync<T>(entity);
+            return upd > 0 ? upd : await db.AddAsync<T>(entity);
+        }
+        Col pk = m.SinglePkCol;
+        if (!isStr) {
+            if (pk.IsIdent) {
+                if (intPk <= 0L) {
+                    int id = await db.AddIdAsync<T>(entity);
+                    return id > 0 ? 1 : 0;
+                }
+                return await db.ModifyAsync<T>(entity);
+            }
+            bool existsInt = intPk > 0L && await db.WithDeletedExistsIntAsync<T>(intPk);
+            if (!existsInt) {
+                return await db.AddAsync<T>(entity);
+            }
+            return await db.ModifyAsync<T>(entity);
+        }
+        bool existsStr = strPk.Length > 0 && await db.WithDeletedExistsStrAsync<T>(strPk);
+        if (!existsStr) {
+            return await db.AddAsync<T>(entity);
+        }
+        return await db.ModifyAsync<T>(entity);
+    }
+
+    private static bool WithDeletedExistsInt<T>(this IDbExecutor db, long pk) {
+        return db.Select<T>().WithDeleted().WherePk(pk).Any();
+    }
+
+    private static async bool WithDeletedExistsIntAsync<T>(this IDbExecutor db, long pk) {
+        return await db.Select<T>().WithDeleted().WherePk(pk).AnyAsync();
+    }
+
+    private static bool WithDeletedExistsStr<T>(this IDbExecutor db, string pk) {
+        return db.Select<T>().WithDeleted().WherePk(pk).Any();
+    }
+
+    private static async bool WithDeletedExistsStrAsync<T>(this IDbExecutor db, string pk) {
+        return await db.Select<T>().WithDeleted().WherePk(pk).AnyAsync();
+    }
+
+    // ---- 一跳物理删除、软删除与条件删除 ----
+
+    public static int DeleteById<T>(this IDbExecutor db, int id) {
+        return db.Delete<T>().WherePk(id).ExecuteAffrows();
+    }
+
+    public static async int DeleteByIdAsync<T>(this IDbExecutor db, int id) {
+        return await db.Delete<T>().WherePk(id).ExecuteAffrowsAsync();
+    }
+
+    public static int DeleteById<T>(this IDbExecutor db, long id) {
+        return db.Delete<T>().WherePk(id).ExecuteAffrows();
+    }
+
+    public static async int DeleteByIdAsync<T>(this IDbExecutor db, long id) {
+        return await db.Delete<T>().WherePk(id).ExecuteAffrowsAsync();
+    }
+
+    public static int DeleteById<T>(this IDbExecutor db, string id) {
+        return db.Delete<T>().WherePk(id).ExecuteAffrows();
+    }
+
+    public static async int DeleteByIdAsync<T>(this IDbExecutor db, string id) {
+        return await db.Delete<T>().WherePk(id).ExecuteAffrowsAsync();
+    }
+
+    public static int DeleteByIds<T>(this IDbExecutor db, List<int> ids) {
+        return BaseRepository<T>.For(db).DeleteByIds(ids);
+    }
+
+    public static async int DeleteByIdsAsync<T>(this IDbExecutor db, List<int> ids) {
+        return await BaseRepository<T>.For(db).DeleteByIdsAsync(ids);
+    }
+
+    public static int DeleteByIds<T>(this IDbExecutor db, List<long> ids) {
+        return BaseRepository<T>.For(db).DeleteByIds(ids);
+    }
+
+    public static async int DeleteByIdsAsync<T>(this IDbExecutor db, List<long> ids) {
+        return await BaseRepository<T>.For(db).DeleteByIdsAsync(ids);
+    }
+
+    public static int DeleteByIds<T>(this IDbExecutor db, List<string> ids) {
+        return BaseRepository<T>.For(db).DeleteByIds(ids);
+    }
+
+    public static async int DeleteByIdsAsync<T>(this IDbExecutor db, List<string> ids) {
+        return await BaseRepository<T>.For(db).DeleteByIdsAsync(ids);
+    }
+
+    public static int SoftDeleteById<T>(this IDbExecutor db, int id) {
+        return BaseRepository<T>.For(db).SoftDeleteById(id);
+    }
+
+    public static async int SoftDeleteByIdAsync<T>(this IDbExecutor db, int id) {
+        return await BaseRepository<T>.For(db).SoftDeleteByIdAsync(id);
+    }
+
+    public static int SoftDeleteById<T>(this IDbExecutor db, long id) {
+        return BaseRepository<T>.For(db).SoftDeleteById(id);
+    }
+
+    public static async int SoftDeleteByIdAsync<T>(this IDbExecutor db, long id) {
+        return await BaseRepository<T>.For(db).SoftDeleteByIdAsync(id);
+    }
+
+    public static int SoftDeleteById<T>(this IDbExecutor db, string id) {
+        return BaseRepository<T>.For(db).SoftDeleteById(id);
+    }
+
+    public static async int SoftDeleteByIdAsync<T>(this IDbExecutor db, string id) {
+        return await BaseRepository<T>.For(db).SoftDeleteByIdAsync(id);
+    }
+
+    public static int SoftDeleteByIds<T>(this IDbExecutor db, List<int> ids) {
+        return BaseRepository<T>.For(db).SoftDeleteByIds(ids);
+    }
+
+    public static async int SoftDeleteByIdsAsync<T>(this IDbExecutor db, List<int> ids) {
+        return await BaseRepository<T>.For(db).SoftDeleteByIdsAsync(ids);
+    }
+
+    public static int DeleteWhere<T>(this IDbExecutor db, ExprNode expr) {
+        return db.Delete<T>().Where(expr).ExecuteAffrows();
+    }
+
+    public static async int DeleteWhereAsync<T>(this IDbExecutor db, ExprNode expr) {
+        return await db.Delete<T>().Where(expr).ExecuteAffrowsAsync();
+    }
+
+    public static int DeleteWhere<T>(this IDbExecutor db, Expr<T> expr) {
+        return db.Delete<T>().Where(expr).ExecuteAffrows();
+    }
+
+    public static async int DeleteWhereAsync<T>(this IDbExecutor db, Expr<T> expr) {
+        return await db.Delete<T>().Where(expr).ExecuteAffrowsAsync();
+    }
+
+    public static int DeleteWhere<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return db.Delete<T>().Where(predicate).ExecuteAffrows();
+    }
+
+    public static async int DeleteWhereAsync<T>(this IDbExecutor db, Func<T, bool> predicate) {
+        return await db.Delete<T>().Where(predicate).ExecuteAffrowsAsync();
+    }
+}

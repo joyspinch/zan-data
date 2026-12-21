@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
+using Zan.Data.Sqlite;
+using Zan.Linq;
+
+[Table("acct_zero_sql")]
+public class Acct {
+    [Column(IsIdentity = true)]
+    public int id;
+
+    [Column("org_id")]
+    public int orgId;
+
+    [Column(StringLength = 64)]
+    public string name;
+
+    public int score;
+    public bool active;
+    public string note;
+    public int create_at;
+    public int update_at;
+    public int is_delete;
+}
+
+[Table("tenant_setting_zero_sql")]
+public class TenantSetting {
+    [Column(IsPrimary = true, StringLength = 64)]
+    public string code;
+
+    [Column(StringLength = 128)]
+    public string val;
+}
+
+class Program {
+    static void Check(bool ok, string msg) {
+        if (!ok) {
+            throw new Exception("FAIL: " + msg);
+        }
+    }
+
+    static async void Main() {
+        SqliteConnection db = SqliteConnection.Open(":memory:");
+
+        // 1. CodeFirst 自动建表：全程零手写 DDL SQL
+        Check(await db.SyncStructureAsync<Acct>(), "sync-acct");
+        Check(await db.SyncStructureAsync<TenantSetting>(), "sync-setting");
+
+        // 2. 一跳新增并自动回填自增主键 + 自动注入 create_at / update_at
+        Acct a1 = new Acct { orgId = 10, name = "Alice", score = 92, active = true, note = "init" };
+        int id1 = await db.AddIdAsync(a1);
+        Check(id1 == 1 && a1.id == 1 && a1.create_at > 1700000000 && a1.update_at > 1700000000, "add-id-backfill");
+
+        // 3. 智能 SaveAsync：id == 0 自动插入并回填主键；id > 0 自动按主键更新；字符串自然主键自动幂等插入/更新
+        Acct a2 = new Acct { orgId = 10, name = "Bob", score = 85, active = true, note = "new" };
+        Check(await db.SaveAsync(a2) == 1 && a2.id == 2, "save-insert-ident");
+        a2.score = 88;
+        a2.note = "promoted";
+        Check(await db.SaveAsync(a2) == 1, "save-update-ident");
+
+        TenantSetting s1 = new TenantSetting { code = "theme", val = "dark" };
+        Check(await db.SaveAsync(s1) == 1, "save-str-pk-insert");
+        s1.val = "solarized";
+        Check(await db.SaveAsync(s1) == 1, "save-str-pk-update");
+        TenantSetting s1Loaded = await db.GetAsync<TenantSetting>("theme");
+        Check(s1Loaded != null && s1Loaded.val == "solarized", "get-str-pk");
+
+        // 4. 一跳批量插入 + 单语句 CASE WHEN 参数化批量更新
+        List<Acct> more = new List<Acct> {
+            new Acct { orgId = 10, name = "Carol", score = 60, active = false, note = null },
+            new Acct { orgId = 20, name = "Dave", score = 95, active = true, note = "partner" },
+            new Acct { orgId = 10, name = "Eve", score = 40, active = true, note = "trial" }
+        };
+        Check(await db.AddBatchAsync(more) == 3, "add-batch-3");
+
+        Acct b1 = await db.GetAsync<Acct>(1);
+        Acct b2 = await db.GetAsync<Acct>(2);
+        Check(b1 != null && b2 != null, "get-1-2");
+        if (b1 != null && b2 != null) {
+            b1.score = 96;
+            b2.score = 91;
+            Check(await db.ModifyBatchAsync(new List<Acct> { b1, b2 }) == 2, "modify-batch-case");
+        }
+
+        // 5. 一跳强类型查询（编译期 ExprNode SQL 下推 & 原生谓词 & 主键批量查询 & 自适应分页）
+        int orgId = 10;
+        List<Acct> activeOrg = await db.ListAsync<Acct>(x => x.orgId == orgId && x.active);
+        Check(activeOrg.Count == 3, "list-predicate-3");
+
+        List<Acct> highExpr = await db.ListAsync<Acct>((ExprNode x) => x.score >= 90 && x.active == true);
+        Check(highExpr.Count == 3, "list-expr-pushdown-3");
+
+        Acct topDave = await db.FirstAsync<Acct>((ExprNode x) => x.orgId == 20);
+        Check(topDave != null && topDave.name == "Dave", "first-expr");
+
+        Check(await db.ExistsAsync<Acct>(1) && !await db.ExistsAsync<Acct>(999), "exists-pk");
+        Check(await db.CountAsync<Acct>((ExprNode x) => x.orgId == 10) == 4, "count-expr");
+        Check(await db.AnyAsync<Acct>((ExprNode x) => x.note == null), "any-null-expr");
+
+        List<Acct> byIds = await db.GetByIdsAsync<Acct>(new List<int> { 1, 2, 4 });
+        Check(byIds.Count == 3, "get-by-ids");
+
+        PageResult<Acct> page1 = await db.PageAsync<Acct>(1, 2);
+        Check(page1.total == 5 && page1.items.Count == 2, "page-1-hop");
+
+        // 6. 编译期零闭包字段选择器 SQL 下推链（自由捕获运行期局部变量 orgId / minScore，静态期映射 [Column("org_id")]）
+        int minScore = 80;
+        SelectQuery<Acct> typedQuery = db.Select<Acct>()
+            .WhereEq(x => x.orgId, orgId)
+            .WhereEq(x => x.active, true)
+            .WhereGe(x => x.score, minScore)
+            .OrderByDescending(x => x.score);
+        string sqlTail = typedQuery.inner.BuildTail();
+        Check(sqlTail.Contains("\"org_id\" = ?") && sqlTail.Contains("\"score\" >= ?") && sqlTail.Contains("ORDER BY"), "compile-time-sql-pushdown: " + sqlTail);
+        List<Acct> pushedRows = await typedQuery.ToListAsync();
+        Check(pushedRows.Count == 2 && pushedRows[0].name == "Alice" && pushedRows[1].name == "Bob", "pushed-rows-order");
+
+        // 7. 编译期字段选择器局部更新、原子自增与简洁 ExecAsync（无需 SetSource / ExecuteAffrowsAsync）
+        int updAff = await db.Update<Acct>()
+            .Set(x => x.note, "vip")
+            .SetIncr(x => x.score, 2)
+            .WhereEq(x => x.orgId, orgId)
+            .WhereGe(x => x.score, 90)
+            .ExecAsync();
+        Check(updAff == 2, "typed-update-exec");
+        Acct aliceAfter = await db.GetAsync<Acct>(1);
+        Check(aliceAfter != null && aliceAfter.score == 98 && aliceAfter.note == "vip", "alice-after-incr");
+
+        if (aliceAfter != null) {
+            aliceAfter.note = "founder";
+            aliceAfter.score = 1; // UpdateColumns 只更新 note，不覆盖 score
+            Check(await db.Update(aliceAfter).UpdateColumns(x => x.note).ExecAsync() == 1, "partial-entity-update");
+            Acct aliceCheck = await db.GetAsync<Acct>(1);
+            Check(aliceCheck != null && aliceCheck.note == "founder" && aliceCheck.score == 98, "partial-entity-verified");
+        }
+
+        // 8. 一跳逻辑软删除（自动隐藏 is_delete=1）+ 条件物理清理 + IUnitOfWork 事务内同构调用
+        Check(await db.SoftDeleteByIdAsync<Acct>(3) == 1, "soft-delete-carol");
+        Check(await db.GetAsync<Acct>(3) == null && await db.CountAsync<Acct>() == 4, "soft-delete-hidden");
+        Check(db.Select<Acct>().WithDeleted().Count() == 5, "with-deleted-5");
+
+        Check(await db.DeleteWhereAsync<Acct>((ExprNode x) => x.score < 50) == 1, "delete-where-expr");
+
+        IZanSql orm = ZanSql.FromConnection(db);
+        IUnitOfWork tx = await orm.CreateUnitOfWorkAsync();
+        try {
+            Acct txAcct = new Acct { orgId = 30, name = "Frank", score = 89, active = true, note = "uow" };
+            Check(await tx.SaveAsync(txAcct) == 1 && txAcct.id > 0, "uow-save");
+            Check(await tx.CommitAsync(), "uow-commit");
+        } finally {
+            tx.Dispose();
+        }
+        Check(await orm.CountAsync<Acct>((ExprNode x) => x.orgId == 30) == 1, "orm-count-after-uow");
+
+        db.Close();
+        Console.WriteLine("PASS orm_zero_sql_ergonomics");
+    }
+}

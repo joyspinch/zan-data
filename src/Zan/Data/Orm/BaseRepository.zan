@@ -8,25 +8,39 @@ namespace Zan.Data.Orm;
 public partial class BaseRepository<T> {
     public IZanSql zsql;
     public IUnitOfWork uow;
+    private IDbExecutor directExec;
 
     public BaseRepository() {
         this.zsql = ZanSql.Current;
         this.uow = null;
+        this.directExec = null;
     }
 
     public BaseRepository(IZanSql zsql) {
         this.zsql = zsql;
         this.uow = null;
+        this.directExec = null;
     }
 
     public BaseRepository(IDbConnection db) {
         this.zsql = ZanSql.FromConnection(db);
         this.uow = null;
+        this.directExec = null;
     }
 
     public BaseRepository(IZanSql zsql, IUnitOfWork uow) {
         this.zsql = zsql;
         this.uow = uow;
+        this.directExec = null;
+    }
+
+    public static BaseRepository<T> For(IDbExecutor exec) {
+        if (exec is IZanSql) { return new BaseRepository<T>((IZanSql)exec); }
+        if (exec is IUnitOfWork) { return new BaseRepository<T>(null, (IUnitOfWork)exec); }
+        if (exec is IDbConnection) { return new BaseRepository<T>((IDbConnection)exec); }
+        BaseRepository<T> r = new BaseRepository<T>((IZanSql)null);
+        r.directExec = exec;
+        return r;
     }
 
     public IZanSql Orm { get { return this.zsql; } }
@@ -38,6 +52,7 @@ public partial class BaseRepository<T> {
 
     public IDbExecutor GetExecutor() {
         if (this.uow != null) { return this.uow; }
+        if (this.directExec != null) { return this.directExec; }
         return this.zsql;
     }
 

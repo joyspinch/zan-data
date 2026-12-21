@@ -264,6 +264,41 @@ public class Meta {
         }
     }
 
+    public void BackfillIdentityObject(object obj, long idVal) {
+        if (obj == null || idVal <= 0L || this.SinglePkCol == null) { return; }
+        Col pk = this.SinglePkCol;
+        if (!pk.IsIdent || pk.Kind != 0) { return; }
+        TypeInfo ti = this.Type;
+        if (Meta.ReadIntColObject(obj, ti, pk) <= 0L) {
+            Meta.WriteIntColObject(obj, ti, pk, idVal);
+        }
+    }
+
+    public static string ReadStringColObject(object obj, TypeInfo ti, Col c) {
+        int fidx = c.FieldIdx >= 0 ? c.FieldIdx : ti.FindField(c.Field);
+        if (fidx >= 0) { return obj.GetFieldStringAt(fidx); }
+        return obj.GetFieldString(c.Field);
+    }
+
+    public bool TryReadSinglePk(object obj, out bool isStringPk, out long intPk, out string strPk) {
+        isStringPk = false;
+        intPk = 0L;
+        strPk = "";
+        if (obj == null || this.SinglePkCol == null) { return false; }
+        Col pk = this.SinglePkCol;
+        if (pk.Kind == 0) {
+            intPk = Meta.ReadIntColObject(obj, this.Type, pk);
+            return true;
+        }
+        if (pk.Kind == 3) {
+            isStringPk = true;
+            string s = Meta.ReadStringColObject(obj, this.Type, pk);
+            strPk = s != null ? s : "";
+            return true;
+        }
+        return false;
+    }
+
     // 封存后的构建调用统一经此拒绝。
     public void CheckNotFrozen() {
         if (this.frozen) {

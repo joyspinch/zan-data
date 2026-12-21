@@ -419,4 +419,12 @@ public partial class UpdateQuery<T> {
         }
         return await run.ExecuteAffrowsAsync();
     }
+
+    public int Exec() {
+        return this.ExecuteAffrows();
+    }
+
+    public async int ExecAsync() {
+        return await this.ExecuteAffrowsAsync();
+    }
 }

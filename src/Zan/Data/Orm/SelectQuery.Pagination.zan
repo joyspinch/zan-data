@@ -296,6 +296,14 @@ public partial class SelectQuery<T> {
         return new PageResult<T>(list, total, page, pageSize);
     }
 
+    public PageResult<T> PageAuto(int page, int pageSize) {
+        return this.ToPageAuto(page, pageSize);
+    }
+
+    public async PageResult<T> PageAutoAsync(int page, int pageSize) {
+        return await this.ToPageAutoAsync(page, pageSize);
+    }
+
     internal static int PositionalColumn(string actual, string expected, int pos) {
         if (actual == null || actual.Length == 0) { return pos; }
         if (expected != null && actual.ToLower() == expected.ToLower()) { return pos; }

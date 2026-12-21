@@ -196,11 +196,27 @@ public class InsertQuery<T> {
         return await this.inner.ExecuteAffrowsAsync();
     }
 
+    public int Exec() {
+        return this.ExecuteAffrows();
+    }
+
+    public async int ExecAsync() {
+        return await this.ExecuteAffrowsAsync();
+    }
+
     public int ExecuteIdentity() {
         return this.inner.ExecuteIdentity();
     }
 
     public async int ExecuteIdentityAsync() {
         return await this.inner.ExecuteIdentityAsync();
+    }
+
+    public int ExecId() {
+        return this.ExecuteIdentity();
+    }
+
+    public async int ExecIdAsync() {
+        return await this.ExecuteIdentityAsync();
     }
 }

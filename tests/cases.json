@@ -304,6 +304,11 @@
     "out": "tests/conformance/orm_zansql.out",
     "src": "tests/conformance/orm_zansql.zan"
   },
+  "orm_zero_sql_ergonomics": {
+    "arc": true,
+    "out": "tests/conformance/orm_zero_sql_ergonomics.out",
+    "src": "tests/conformance/orm_zero_sql_ergonomics.zan"
+  },
   "orm_zx_auto_page_and_typed_where": {
     "arc": true,
     "out": "tests/conformance/orm_zx_auto_page_and_typed_where.out",

@@ -226,6 +226,14 @@ public partial class DeleteQuery<T> {
         }
         return await run.ExecuteAffrowsAsync();
     }
+
+    public int Exec() {
+        return this.ExecuteAffrows();
+    }
+
+    public async int ExecAsync() {
+        return await this.ExecuteAffrowsAsync();
+    }
 }
 
 // UPDATE 更新驱动

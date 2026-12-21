@@ -4,7 +4,7 @@ using Zan.Data;
 namespace Zan.Data.Orm;
 
 // 为 IDbConnection 与 IDbExecutor 挂接的纯库泛型扩展方法
-public static class DbExtensions {
+public static partial class DbExtensions {
     public static SelectQuery<T> Select<T>(this IDbConnection db) {
         return new SelectQuery<T>(db, Meta.For<T>());
     }
