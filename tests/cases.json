@@ -304,6 +304,11 @@
     "out": "tests/conformance/orm_zansql.out",
     "src": "tests/conformance/orm_zansql.zan"
   },
+  "orm_zx_auto_page_and_typed_where": {
+    "arc": true,
+    "out": "tests/conformance/orm_zx_auto_page_and_typed_where.out",
+    "src": "tests/conformance/orm_zx_auto_page_and_typed_where.zan"
+  },
   "pg_conninfo_escape": {
     "arc": true,
     "out": "tests/conformance/pg_conninfo_escape.out",

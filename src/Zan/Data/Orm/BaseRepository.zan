@@ -5,7 +5,7 @@ using Zan.Linq;
 namespace Zan.Data.Orm;
 
 // ZanSql 泛型仓储基类，封装常规同步/异步 CRUD（未绑定 uow 时委托至 zsql）。
-public class BaseRepository<T> {
+public partial class BaseRepository<T> {
     public IZanSql zsql;
     public IUnitOfWork uow;
 
@@ -56,18 +56,29 @@ public class BaseRepository<T> {
     public SelectQuery<T> WhereConds(List<Cond> cs) { return this.Select().WhereConds(cs); }
     public SelectQuery<T> WhereConds(List<OrmCond> cs) { return this.Select().WhereConds(cs); }
 
+    public SelectQuery<T> WithDeleted() { return this.Select().WithDeleted(); }
+    public SelectQuery<T> SelectWithDeleted() { return this.Select().WithDeleted(); }
+
+    public SelectQuery<T> OrderByField(string field) { return this.Select().OrderByField(field); }
+    public SelectQuery<T> OrderBy(Func<T, long> expr) { return this.Select().OrderBy(expr); }
     public SelectQuery<T> OrderBy(Func<T, int> expr) { return this.Select().OrderBy(expr); }
     public SelectQuery<T> OrderBy(Func<T, string> expr) { return this.Select().OrderBy(expr); }
     public SelectQuery<T> OrderBy(string col) { return this.Select().OrderBy(col); }
     public SelectQuery<T> OrderBy(ExprNode expr) { return this.Select().OrderBy(expr); }
     public SelectQuery<T> OrderBy(Expr<T> expr) { return this.Select().OrderBy(expr); }
 
+    public SelectQuery<T> OrderByDescendingField(string field) { return this.Select().OrderByDescendingField(field); }
+    public SelectQuery<T> OrderByDescending(Func<T, long> expr) { return this.Select().OrderByDescending(expr); }
     public SelectQuery<T> OrderByDescending(Func<T, int> expr) { return this.Select().OrderByDescending(expr); }
     public SelectQuery<T> OrderByDescending(Func<T, string> expr) { return this.Select().OrderByDescending(expr); }
     public SelectQuery<T> OrderByDescending(string col) { return this.Select().OrderByDescending(col); }
     public SelectQuery<T> OrderByDescending(ExprNode expr) { return this.Select().OrderByDescending(expr); }
     public SelectQuery<T> OrderByDescending(Expr<T> expr) { return this.Select().OrderByDescending(expr); }
 
+    public SelectQuery<T> GroupByField(string field) { return this.Select().GroupByIntField(field); }
+    public SelectQuery<T> GroupBy(Func<T, int> expr) { return this.Select().GroupBy(expr); }
+    public SelectQuery<T> GroupBy(Func<T, long> expr) { throw new NotSupportedException("BaseRepository.GroupBy requires a direct field selector lambda"); }
+    public SelectQuery<T> GroupBy(Func<T, string> expr) { return this.Select().GroupBy(expr); }
     public SelectQuery<T> GroupBy(ExprNode expr) { return this.Select().GroupBy(expr); }
     public SelectQuery<T> GroupBy(Expr<T> expr) { return this.Select().GroupBy(expr); }
 
@@ -83,13 +94,13 @@ public class BaseRepository<T> {
     public DeleteQuery<T> DeleteWhere(Expr<T> expr) { return this.Delete().Where(expr); }
     public DeleteQuery<T> DeleteWhere(SqlInterpolation sql) { return this.Delete().Where(sql); }
 
-    public int Insert(T entity) { return this.GetExecutor().Insert<T>(entity).ExecuteAffrows(); }
-    public InsertQuery<T> InsertDml(T entity) { return this.GetExecutor().Insert<T>(entity); }
-    public async int InsertAsync(T entity) { return await this.GetExecutor().Insert<T>(entity).ExecuteAffrowsAsync(); }
-    public int InsertIdentity(T entity) { return this.GetExecutor().Insert<T>(entity).ExecuteIdentity(); }
-    public async int InsertIdentityAsync(T entity) { return await this.GetExecutor().Insert<T>(entity).ExecuteIdentityAsync(); }
-    public int InsertBatch(List<T> entities) { return this.GetExecutor().Insert<T>(entities).ExecuteAffrows(); }
-    public async int InsertBatchAsync(List<T> entities) { return await this.GetExecutor().Insert<T>(entities).ExecuteAffrowsAsync(); }
+    public int Insert(T entity) { BaseRepository<T>.StampCreate(entity); return this.GetExecutor().Insert<T>(entity).ExecuteAffrows(); }
+    public InsertQuery<T> InsertDml(T entity) { BaseRepository<T>.StampCreate(entity); return this.GetExecutor().Insert<T>(entity); }
+    public async int InsertAsync(T entity) { BaseRepository<T>.StampCreate(entity); return await this.GetExecutor().Insert<T>(entity).ExecuteAffrowsAsync(); }
+    public int InsertIdentity(T entity) { BaseRepository<T>.StampCreate(entity); return this.GetExecutor().Insert<T>(entity).ExecuteIdentity(); }
+    public async int InsertIdentityAsync(T entity) { BaseRepository<T>.StampCreate(entity); return await this.GetExecutor().Insert<T>(entity).ExecuteIdentityAsync(); }
+    public int InsertBatch(List<T> entities) { BaseRepository<T>.StampCreateList(entities); return this.GetExecutor().Insert<T>(entities).ExecuteAffrows(); }
+    public async int InsertBatchAsync(List<T> entities) { BaseRepository<T>.StampCreateList(entities); return await this.GetExecutor().Insert<T>(entities).ExecuteAffrowsAsync(); }
 
     public static List<T> SliceChunk(List<T> entities, int start, int chunkSize) {
         List<T> chunk = new List<T>();
@@ -131,8 +142,8 @@ public class BaseRepository<T> {
         return totalAff;
     }
 
-    public UpdateQuery<T> Update(T entity) { return this.GetExecutor().Update<T>().SetSource(entity); }
-    public async int UpdateAsync(T entity) { return await this.GetExecutor().Update<T>().SetSource(entity).ExecuteAffrowsAsync(); }
+    public UpdateQuery<T> Update(T entity) { BaseRepository<T>.StampUpdate(entity); return this.GetExecutor().Update<T>().SetSource(entity); }
+    public async int UpdateAsync(T entity) { BaseRepository<T>.StampUpdate(entity); return await this.GetExecutor().Update<T>().SetSource(entity).ExecuteAffrowsAsync(); }
 
     public List<T> ToList() { return this.Select().ToList(); }
     public List<T> SelectAll() { return this.ToList(); }
@@ -195,6 +206,8 @@ public class BaseRepository<T> {
     public async List<T> PageAsync(int page, int pageSize) { return await this.Select().Page(page, pageSize).ToListAsync(); }
     public PageResult<T> PageResult(int page, int pageSize) { return this.Select().ToPageResult(page, pageSize); }
     public async PageResult<T> PageResultAsync(int page, int pageSize) { return await this.Select().ToPageResultAsync(page, pageSize); }
+    public PageResult<T> PageAuto(int page, int pageSize) { return this.Select().ToPageAuto(page, pageSize); }
+    public async PageResult<T> PageAutoAsync(int page, int pageSize) { return await this.Select().ToPageAutoAsync(page, pageSize); }
     public SeekResult<T> SeekPage(long lastCursor, int pageSize, bool asc = true) { return this.Select().ToSeekResult(lastCursor, pageSize, asc); }
     public async SeekResult<T> SeekPageAsync(long lastCursor, int pageSize, bool asc = true) { return await this.Select().ToSeekResultAsync(lastCursor, pageSize, asc); }
 
@@ -416,6 +429,7 @@ public class BaseRepository<T> {
     private static EntityRows<T> UpdateSources(List<T> entities) {
         EntityRows<T> rows = new EntityRows<T>();
         rows.items.Reserve(entities.Count);
+        BaseRepository<T>.StampUpdateList(entities);
         for (int i = 0; i < entities.Count; i++) {
             T entity = entities[i];
             if (entity != null) { rows.Add(entity); }

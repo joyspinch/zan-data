@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Zan.Json;
 
 namespace Zan.Data.Orm;
 
@@ -34,5 +35,13 @@ public class PageResult<T> {
         } else {
             this.totalPages = (int)(((long)this.total + (long)this.pageSize - 1L) / (long)this.pageSize);
         }
+    }
+
+    public void WriteTo(JsonWriter writer) {
+        OrmJson.WritePage<T>(writer, this);
+    }
+
+    public string ToJson() {
+        return OrmJson.PageToJson<T>(this);
     }
 }

@@ -1,0 +1,716 @@
+using System;
+using Zan.Data;
+using Zan.Linq;
+
+namespace Zan.Data.Orm;
+
+public partial class SelectQuery<T> {
+    public SelectQuery<T> Page(int page, int pageSize) {
+        this.inner.Page(page, pageSize);
+        return this;
+    }
+
+    // 执行分页查询并返回封装总记录数与分页明细的 PageResult。
+    public PageResult<T> ToPageResult(int page, int pageSize) {
+        SelectQuery<T> query = this.Snapshot();
+        query.Page(page, pageSize);
+        if (query.UseClientWindow()) {
+            QueryWindow<T> window = query.ReadWindow(true);
+            return new PageResult<T>(window.Items, window.Total, page, query.inner.limN);
+        }
+        int total = query.CountRows();
+        List<T> list = query.inner.offN >= total ? new List<T>() : query.ReadList();
+        return new PageResult<T>(list, total, page, query.inner.limN);
+    }
+
+    // 异步执行分页查询并返回封装总记录数与分页明细的 PageResult。
+    public async PageResult<T> ToPageResultAsync(int page, int pageSize) {
+        SelectQuery<T> query = this.Snapshot();
+        query.Page(page, pageSize);
+        if (query.UseClientWindow()) {
+            QueryWindow<T> window = await query.ReadWindowAsync(true);
+            return new PageResult<T>(window.Items, window.Total, page, query.inner.limN);
+        }
+        int total = await query.CountRowsAsync();
+        List<T> list = new List<T>();
+        if (query.inner.offN < total) { list = await query.ReadListAsync(); }
+        return new PageResult<T>(list, total, page, query.inner.limN);
+    }
+
+    public Col PkCol() {
+        if (this.meta != null) {
+            return this.meta.PkCol();
+        }
+        return null;
+    }
+
+    public string PkName() {
+        Col pk = this.PkCol();
+        return pk != null ? pk.Col : "id";
+    }
+
+    public long ExtractLongPk(T item) {
+        if (item == null) { return 0L; }
+        Col pk = this.PkCol();
+        string fname = pk != null ? pk.Field : "id";
+        TypeInfo ti = this.NavigationOwnerType();
+        int fidx = (pk != null && pk.FieldIdx >= 0) ? pk.FieldIdx : ti.FindField(fname);
+        object obj = (object)item;
+        try {
+            if (fidx >= 0) {
+                if (pk != null && pk.I64) { return obj.GetFieldLongAt(fidx); }
+                return (long)obj.GetFieldIntAt(fidx);
+            }
+            if (pk != null && pk.I64) {
+                return obj.GetFieldLong(fname);
+            }
+            return (long)obj.GetFieldInt(fname);
+        } catch (Exception) {
+            try {
+                return fidx >= 0 ? obj.GetFieldLongAt(fidx) : obj.GetFieldLong(fname);
+            } catch (Exception) {
+                return 0L;
+            }
+        }
+    }
+
+    // 基于主键游标的分页不改写调用方的查询条件或排序。
+    void ConfigureSeek(long lastCursor, int pageSize, bool asc) {
+        string pkCol = this.PkName();
+        string pk = Dialect.QuoteIdentifier(this.inner.Provider(), QueryBuilder.RequireIdent(pkCol));
+        if (lastCursor > 0) {
+            this.inner.W(pk + (asc ? " > ?" : " < ?"));
+            this.inner.Pl(lastCursor);
+        }
+        if (asc) { this.OrderBySafe(pkCol); } else { this.OrderBySafeDesc(pkCol); }
+        this.Limit(pageSize < 2147483647 ? pageSize + 1 : pageSize, 0);
+    }
+
+    SeekResult<T> SeekPage(List<T> rows, long lastCursor, int pageSize) {
+        bool hasMore = rows.Count > pageSize;
+        if (hasMore) { rows.RemoveAt(rows.Count - 1); }
+        long nextCursor = rows.Count > 0 ? this.ExtractLongPk(rows[rows.Count - 1]) : lastCursor;
+        return new SeekResult<T>(rows, hasMore, nextCursor);
+    }
+
+    public SeekResult<T> ToSeekResult(long lastCursor, int pageSize, bool asc = true) {
+        if (pageSize <= 0) { pageSize = 10; }
+        SelectQuery<T> query = this.Snapshot();
+        query.ConfigureSeek(lastCursor, pageSize, asc);
+        return query.SeekPage(query.ReadList(), lastCursor, pageSize);
+    }
+
+    public async SeekResult<T> ToSeekResultAsync(long lastCursor, int pageSize, bool asc = true) {
+        if (pageSize <= 0) { pageSize = 10; }
+        SelectQuery<T> query = this.Snapshot();
+        query.ConfigureSeek(lastCursor, pageSize, asc);
+        List<T> rows = await query.ReadListAsync();
+        return query.SeekPage(rows, lastCursor, pageSize);
+    }
+
+
+    private static void ReverseListInPlace<E>(List<E> list) {
+        if (list == null || list.Count <= 1) { return; }
+        int lo = 0;
+        int hi = list.Count - 1;
+        while (lo < hi) {
+            E tmp = list[lo];
+            list[lo] = list[hi];
+            list[hi] = tmp;
+            lo = lo + 1;
+            hi = hi - 1;
+        }
+    }
+
+    private List<long> ParsePkIds(DbResult r, bool reversed) {
+        List<long> ids = new List<long>();
+        if (r == null) { return ids; }
+        int n = r.RowCount();
+        if (n <= 0) { return ids; }
+        ids.Reserve(n);
+        for (int i = 0; i < n; i = i + 1) {
+            ids.Add(r.GetLong(i, 0));
+        }
+        if (reversed) {
+            SelectQuery<T>.ReverseListInPlace<long>(ids);
+        }
+        return ids;
+    }
+
+    private List<T> OrderRowsByPkIds(List<long> ids, List<T> fetched) {
+        List<T> ordered = new List<T>();
+        if (ids == null || ids.Count == 0 || fetched == null || fetched.Count == 0) { return ordered; }
+        Dict<long, T> byId = new Dict<long, T>();
+        for (int i = 0; i < fetched.Count; i = i + 1) {
+            T row = fetched[i];
+            if (row != null) {
+                byId[this.ExtractLongPk(row)] = row;
+            }
+        }
+        ordered.Reserve(ids.Count);
+        for (int i = 0; i < ids.Count; i = i + 1) {
+            T hit;
+            if (byId.TryGetValue(ids[i], out hit) && hit != null) {
+                ordered.Add(hit);
+            }
+        }
+        return ordered;
+    }
+
+    private Select BuildFetchByPkSelect(Col pk, List<long> ids) {
+        Select fetch = Select.Create(this.db, this.meta);
+        fetch.tbl = this.inner.tbl;
+        fetch.WithDeleted();
+        if (pk.I64) {
+            fetch.WhereIn(pk.Col, ids);
+        } else {
+            List<int> ids32 = new List<int>(ids.Count);
+            for (int i = 0; i < ids.Count; i = i + 1) { ids32.Add((int)ids[i]); }
+            fetch.WhereIn(pk.Col, ids32);
+        }
+        return fetch;
+    }
+
+    // ZxPHP 三段式自适应高性能分页：
+    // 1) 单主键表走 SELECT COUNT(t."pk") 覆盖索引计数；
+    // 2) 过半深页码（page > (totalPages + 1) / 2）自动翻转 ORDER BY + 反向 OFFSET 截断并在内存原位还原顺序；
+    // 3) 宽表（列数 >= 4）或偏移量 >= 64 时启用两段式延迟关联（先仅扫索引取 PK 列表，再 WHERE pk IN (...) 取整行并按原序 O(K) 缝合）。
+    public PageResult<T> ToPageAuto(int page, int pageSize) {
+        if (page < 1) { page = 1; }
+        if (pageSize <= 0) { pageSize = 10; }
+        SelectQuery<T> query = this.Snapshot();
+        query.Page(page, pageSize);
+        if (query.UseClientWindow()) {
+            QueryWindow<T> window = query.ReadWindow(true);
+            return new PageResult<T>(window.Items, window.Total, page, query.inner.limN);
+        }
+        int total = query.inner.CountPk();
+        int off = query.inner.offN;
+        if (total <= 0 || off >= total) {
+            return new PageResult<T>(new List<T>(), total, page, pageSize);
+        }
+        int take = total - off;
+        if (take > pageSize) { take = pageSize; }
+        int totalPages = (int)(((long)total + (long)pageSize - 1L) / (long)pageSize);
+
+        Col singlePk = query.meta != null ? query.meta.SinglePkCol : null;
+        bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null && take <= 2000;
+        if (canTwoPhase) {
+            query.inner.EnsureDeterministicPkOrder(singlePk.Col);
+        }
+
+        bool reversed = false;
+        if (canTwoPhase && totalPages >= 4 && page > (totalPages + 1) / 2) {
+            if (query.inner.TryReverseOrderInPlace()) {
+                query.inner.offN = total - off - take;
+                query.inner.limN = take;
+                reversed = true;
+            }
+        }
+        if (!reversed) {
+            query.inner.limN = take;
+        }
+
+        bool useTwoPhase = canTwoPhase && (query.meta.Cols.Count >= 4 || query.inner.offN >= 64 || reversed);
+        if (useTwoPhase) {
+            string qpk = query.inner.RequireCol(singlePk.Col);
+            DbResult idRes = query.inner.Dto(qpk);
+            List<long> ids = query.ParsePkIds(idRes, reversed);
+            if (ids.Count == 0) {
+                return new PageResult<T>(new List<T>(), total, page, pageSize);
+            }
+            Select fetch = query.BuildFetchByPkSelect(singlePk, ids);
+            List<T> raw = query.MapAll(fetch.Rows());
+            List<T> ordered = query.OrderRowsByPkIds(ids, raw);
+            if (query.includeFields.Count > 0 && ordered.Count > 0) {
+                query.PopulateNavigationsBatch(ordered);
+            }
+            return new PageResult<T>(ordered, total, page, pageSize);
+        }
+
+        List<T> list = query.ReadList();
+        if (reversed) {
+            SelectQuery<T>.ReverseListInPlace<T>(list);
+        }
+        return new PageResult<T>(list, total, page, pageSize);
+    }
+
+    public async PageResult<T> ToPageAutoAsync(int page, int pageSize) {
+        if (page < 1) { page = 1; }
+        if (pageSize <= 0) { pageSize = 10; }
+        SelectQuery<T> query = this.Snapshot();
+        query.Page(page, pageSize);
+        if (query.UseClientWindow()) {
+            QueryWindow<T> window = await query.ReadWindowAsync(true);
+            return new PageResult<T>(window.Items, window.Total, page, query.inner.limN);
+        }
+        int total = await query.inner.CountPkAsync();
+        int off = query.inner.offN;
+        if (total <= 0 || off >= total) {
+            return new PageResult<T>(new List<T>(), total, page, pageSize);
+        }
+        int take = total - off;
+        if (take > pageSize) { take = pageSize; }
+        int totalPages = (int)(((long)total + (long)pageSize - 1L) / (long)pageSize);
+
+        Col singlePk = query.meta != null ? query.meta.SinglePkCol : null;
+        bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null && take <= 2000;
+        if (canTwoPhase) {
+            query.inner.EnsureDeterministicPkOrder(singlePk.Col);
+        }
+
+        bool reversed = false;
+        if (canTwoPhase && totalPages >= 4 && page > (totalPages + 1) / 2) {
+            if (query.inner.TryReverseOrderInPlace()) {
+                query.inner.offN = total - off - take;
+                query.inner.limN = take;
+                reversed = true;
+            }
+        }
+        if (!reversed) {
+            query.inner.limN = take;
+        }
+
+        bool useTwoPhase = canTwoPhase && (query.meta.Cols.Count >= 4 || query.inner.offN >= 64 || reversed);
+        if (useTwoPhase) {
+            string qpk = query.inner.RequireCol(singlePk.Col);
+            DbResult idRes = await query.inner.DtoAsync(qpk);
+            List<long> ids = query.ParsePkIds(idRes, reversed);
+            if (ids.Count == 0) {
+                return new PageResult<T>(new List<T>(), total, page, pageSize);
+            }
+            Select fetch = query.BuildFetchByPkSelect(singlePk, ids);
+            DbResult fetchedRows = await fetch.RowsAsync();
+            List<T> raw = query.MapAll(fetchedRows);
+            List<T> ordered = query.OrderRowsByPkIds(ids, raw);
+            if (query.includeFields.Count > 0 && ordered.Count > 0) {
+                await query.PopulateNavigationsBatchAsync(ordered);
+            }
+            return new PageResult<T>(ordered, total, page, pageSize);
+        }
+
+        List<T> list = await query.ReadListAsync();
+        if (reversed) {
+            SelectQuery<T>.ReverseListInPlace<T>(list);
+        }
+        return new PageResult<T>(list, total, page, pageSize);
+    }
+
+    internal static int PositionalColumn(string actual, string expected, int pos) {
+        if (actual == null || actual.Length == 0) { return pos; }
+        if (expected != null && actual.ToLower() == expected.ToLower()) { return pos; }
+        return -1;
+    }
+
+    private static int ResultColumn(DbResult rows, string name, int pos) {
+        int count = rows.ColumnCount();
+        int at = rows.GetColumnIndex(name);
+        if (at >= 0) { return at < count ? at : -1; }
+        if (pos >= count) { return -1; }
+        return PositionalColumn(rows.GetColumnName(pos), name, pos);
+    }
+
+    public static List<int> ResolveColIndices(DbResult r, Meta meta) {
+        List<int> colIndices = new List<int>();
+        if (r == null || meta == null) { return colIndices; }
+        colIndices.Reserve(meta.Cols.Count);
+        for (int i = 0; i < meta.Cols.Count; i = i + 1) {
+            colIndices.Add(ResultColumn(r, meta.Cols[i].Col, i));
+        }
+        return colIndices;
+    }
+
+    // 从 DbResult 当前行映射生成实体实例（带预解析列索引缓存，O(1) 零查找）
+    public static T MapRow(DbResult r, int row, Meta meta, List<int> colIndices) {
+        if (r == null || meta == null) { return null; }
+        TypeInfo ti = (meta.Type.Name.Length > 0) ? meta.Type : typeof(T);
+        return (T)MapEntity(r, row, meta, colIndices, ti);
+    }
+
+    internal static object MapEntity(DbResult r, int row, Meta meta, List<int> colIndices, TypeInfo ti) {
+        object obj = ti.CreateInstance();
+        for (int i = 0; i < meta.Cols.Count; i = i + 1) {
+            int colIdx = -1;
+            if (colIndices != null && i < colIndices.Count) {
+                colIdx = colIndices[i];
+            } else {
+                colIdx = ResultColumn(r, meta.Cols[i].Col, i);
+            }
+            if (colIdx < 0) {
+                continue;
+            }
+            Col c = meta.Cols[i];
+            int fidx = c.FieldIdx >= 0 ? c.FieldIdx : ti.FindField(c.Field);
+            if (fidx >= 0) {
+                if (c.Kind == 3) {
+                    if (r.IsNull(row, colIdx)) { obj.SetFieldObjectAt(fidx, null); }
+                    else { obj.SetFieldStringAt(fidx, r.GetString(row, colIdx)); }
+                } else if (c.Kind == 1) {
+                    obj.SetFieldDoubleAt(fidx, r.GetDouble(row, colIdx));
+                } else if (c.Kind == 2) {
+                    obj.SetFieldBoolAt(fidx, r.GetBool(row, colIdx));
+                } else if (c.Kind == 0 && c.I64) {
+                    obj.SetFieldLongAt(fidx, r.GetLong(row, colIdx));
+                } else {
+                    obj.SetFieldIntAt(fidx, r.GetInt(row, colIdx));
+                }
+            } else if (c.Kind == 3) {
+                if (r.IsNull(row, colIdx)) {
+                    obj.SetFieldObject(c.Field, null);
+                } else {
+                    obj.SetFieldString(c.Field, r.GetString(row, colIdx));
+                }
+            } else if (c.Kind == 1) {
+                obj.SetFieldDouble(c.Field, r.GetDouble(row, colIdx));
+            } else if (c.Kind == 2) {
+                obj.SetFieldBool(c.Field, r.GetBool(row, colIdx));
+            } else if (c.Kind == 0 && c.I64) {
+                obj.SetFieldLong(c.Field, r.GetLong(row, colIdx));
+            } else {
+                obj.SetFieldInt(c.Field, r.GetInt(row, colIdx));
+            }
+        }
+        return obj;
+    }
+
+    // 从 DbResult 当前行映射生成实体实例
+    public static T MapRow(DbResult r, int row, Meta meta) {
+        return MapRow(r, row, meta, null);
+    }
+
+    // Only execution snapshots change SQL pagination. Delegate filters see
+    // the full SQL candidate set; only filtered rows count toward a page.
+    Select Unpaged() {
+        Select select = this.inner.Snapshot();
+        select.limN = -1;
+        select.offN = -1;
+        return select;
+    }
+
+    async void ScanAsync(Select select, QueryWindow<T> window) {
+        if (!window.NeedsRow()) { return; }
+        if (select.db is IAsyncRowSource) {
+            ReaderScan<T> scan = new ReaderScan<T>(this, window);
+            await select.ScanAsync((IAsyncRowSource)select.db, scan.Consume);
+            if (scan.Error != null) { throw scan.Error; }
+            return;
+        }
+        DbResult rows = await select.RowsAsync();
+        this.ScanRows(rows, window);
+    }
+
+    void ScanRows(DbResult rows, QueryWindow<T> window) {
+        if (rows == null || !window.NeedsRow()) { return; }
+        int count = rows.RowCount();
+        if (count <= 0) { return; }
+        TypeInfo ti = (this.meta.Type.Name.Length > 0) ? this.meta.Type : typeof(T);
+        List<Col> cols = this.meta.Cols;
+        int colN = cols.Count;
+        int[] colIdxs = new int[colN];
+        int[] fidxs = new int[colN];
+        int[] kinds = new int[colN];
+        string[] fnames = new string[colN];
+        for (int j = 0; j < colN; j = j + 1) {
+            Col c = cols[j];
+            colIdxs[j] = ResultColumn(rows, c.Col, j);
+            fidxs[j] = c.FieldIdx >= 0 ? c.FieldIdx : ti.FindField(c.Field);
+            kinds[j] = c.TyCode();
+            fnames[j] = c.Field;
+        }
+        bool hasPred = this.HasPredicates();
+        bool hasHaving = this.havingPredicate != null
+            && (window.Groups == null || this.groupByStringFn == null);
+        if (window.Groups == null && window.Consume == null && !hasPred && !hasHaving) { window.Items.Reserve(count); }
+        for (int i = 0; i < count && window.NeedsRow(); i = i + 1) {
+            DbRow row = rows.RowAt(i);
+            object obj = ti.CreateInstance();
+            if (row == null || obj == null) { continue; }
+            for (int j = 0; j < colN; j = j + 1) {
+                int cidx = colIdxs[j];
+                if (cidx < 0) { continue; }
+                int fidx = fidxs[j];
+                int k = kinds[j];
+                if (fidx >= 0) {
+                    if (k == 3) {
+                        if (row.IsNull(cidx)) { obj.SetFieldObjectAt(fidx, null); }
+                        else { obj.SetFieldStringAt(fidx, row.GetString(cidx)); }
+                    } else if (k == 1) {
+                        obj.SetFieldDoubleAt(fidx, row.GetDouble(cidx));
+                    } else if (k == 2) {
+                        obj.SetFieldBoolAt(fidx, row.GetBool(cidx));
+                    } else if (k == 4) {
+                        obj.SetFieldLongAt(fidx, row.GetLong(cidx));
+                    } else {
+                        obj.SetFieldIntAt(fidx, row.GetInt(cidx));
+                    }
+                } else {
+                    string fn = fnames[j];
+                    if (k == 3) {
+                        if (row.IsNull(cidx)) { obj.SetFieldObject(fn, null); }
+                        else { obj.SetFieldString(fn, row.GetString(cidx)); }
+                    } else if (k == 1) {
+                        obj.SetFieldDouble(fn, row.GetDouble(cidx));
+                    } else if (k == 2) {
+                        obj.SetFieldBool(fn, row.GetBool(cidx));
+                    } else if (k == 4) {
+                        obj.SetFieldLong(fn, row.GetLong(cidx));
+                    } else {
+                        obj.SetFieldInt(fn, row.GetInt(cidx));
+                    }
+                }
+            }
+            T item = (T)obj;
+            if (hasPred && !this.MatchPredicates(item)) { continue; }
+            if (hasHaving && !this.havingPredicate(item)) { continue; }
+            window.Accept(item);
+        }
+    }
+
+    void Scan(Select select, QueryWindow<T> window) {
+        IDataReader reader = select.OpenReader();
+        if (reader == null) {
+            this.ScanRows(select.Rows(), window);
+            return;
+        }
+        try {
+            ReaderScan<T> scan = new ReaderScan<T>(this, window);
+            while (window.NeedsRow() && reader.Read()) {
+                if (!scan.Consume(reader)) { break; }
+            }
+            if (scan.Error != null) { throw scan.Error; }
+        } finally { reader.Close(); }
+    }
+
+    QueryWindow<T> EntityWindow(bool client, bool countAll) {
+        QueryWindow<T> window = new QueryWindow<T>(client ? this.inner.offN : 0, client ? this.inner.limN : -1, countAll);
+        if (client && this.HasClientGroup()) {
+            bool keysOnly = this.havingPredicate == null && (this.orderByLongFn == null || this.orderByField);
+            window.Groups = this.NewGroups(keysOnly);
+        }
+        return window;
+    }
+
+    List<T> Representatives(List<List<object>> page) {
+        List<T> items = new List<T>(page.Count);
+        for (int i = 0; i < page.Count; i = i + 1) { items.Add((T)page[i][0]); }
+        return items;
+    }
+
+    void FinishWindow(QueryWindow<T> window, bool countAll) {
+        if (window.Groups == null) { return; }
+        if (window.Groups.KeysOnly) { window.Groups = null; return; }
+        int total = 0;
+        window.Items = this.Representatives(this.PageGroups(window.Groups, countAll, out total));
+        window.Total = total;
+        window.Groups = null;
+    }
+
+    QueryWindow<T> ReadWindow(bool countAll) {
+        bool client = this.UseClientWindow();
+        QueryWindow<T> window = this.EntityWindow(client, countAll);
+        this.Scan(client ? this.GroupInput() : this.inner, window);
+        this.FinishWindow(window, countAll);
+        if (this.includeFields.Count > 0 && window.Items.Count > 0) {
+            this.PopulateNavigationsBatch(window.Items);
+        }
+        return window;
+    }
+
+    async QueryWindow<T> ReadWindowAsync(bool countAll) {
+        bool client = this.UseClientWindow();
+        QueryWindow<T> window = this.EntityWindow(client, countAll);
+        Select select = client ? this.GroupInput() : this.inner;
+        await this.ScanAsync(select, window);
+        this.FinishWindow(window, countAll);
+        if (this.includeFields.Count > 0 && window.Items.Count > 0) {
+            await this.PopulateNavigationsBatchAsync(window.Items);
+        }
+        return window;
+    }
+
+    List<T> ReadList() {
+        if (this.inner.limN == 0) { return new List<T>(); }
+        return this.ReadWindow(false).Items;
+    }
+
+    async List<T> ReadListAsync() {
+        if (this.inner.limN == 0) { return new List<T>(); }
+        QueryWindow<T> window = await this.ReadWindowAsync(false);
+        return window.Items;
+    }
+
+    public List<T> ToList() {
+        return this.Snapshot().ReadList();
+    }
+
+    TypeInfo NavigationOwnerType() {
+        return (this.meta != null && this.meta.Type.Name.Length > 0) ? this.meta.Type : typeof(T);
+    }
+
+    void PopulateNavigationsBatch(List<T> items) {
+        if (items == null || items.Count == 0 || this.db == null) { return; }
+        TypeInfo owner = this.NavigationOwnerType();
+        for (int i = 0; i < this.includeFields.Count; i++) {
+            NavigationBatch<T> batch = NavigationBatch<T>.Create(owner, this.meta, this.includeFields[i], items, this.db);
+            if (batch == null) { continue; }
+            while (batch.Next()) {
+                batch.Read(this.db.Query(batch.Sql, batch.Params));
+            }
+            batch.Attach(items);
+        }
+    }
+
+    async bool PopulateNavigationsBatchAsync(List<T> items) {
+        if (items == null || items.Count == 0 || this.db == null) { return true; }
+        TypeInfo owner = this.NavigationOwnerType();
+        for (int i = 0; i < this.includeFields.Count; i++) {
+            NavigationBatch<T> batch = NavigationBatch<T>.Create(owner, this.meta, this.includeFields[i], items, this.db);
+            if (batch == null) { continue; }
+            while (batch.Next()) {
+                DbResult rows = await this.db.QueryAsync(batch.Sql, batch.Params);
+                batch.Read(rows);
+            }
+            batch.Attach(items);
+        }
+        return true;
+    }
+
+    public void PopulateNavigations(T item) {
+        if (item == null || this.db == null) { return; }
+        this.PopulateNavigationsBatch(new List<T> { item });
+    }
+
+    public async List<T> ToListAsync() {
+        SelectQuery<T> query = this.Snapshot();
+        return await query.ReadListAsync();
+    }
+
+    static List<string> ProjectStrings(List<T> raw, Func<T, string> selector) {
+        List<string> result = new List<string>();
+        if (raw == null || selector == null) { return result; }
+        for (int i = 0; i < raw.Count; i = i + 1) { result.Add(selector(raw[i])); }
+        return result;
+    }
+
+    public List<string> ToList(Func<T, string> selector) {
+        return ProjectStrings(this.ToList(), selector);
+    }
+
+    public async List<string> ToListAsync(Func<T, string> selector) {
+        List<T> raw = await this.ToListAsync();
+        return ProjectStrings(raw, selector);
+    }
+
+
+    // 反向关系：取某个父行的子集合。关系从子实体的导航声明反推
+    // （外键列 = <导航字段名>Id，与正向 Include 同一约定），调用方不写
+    // 外键列名。子实体有多个导航时 Children 抛异常——「反查哪个父」
+    // 只有调用方能回答，用 ChildrenOf 指明父表；没有导航或父表未知
+    // 返回空集合。
+    public List<T> Children(int id) {
+        return this.ChildrenOf("", id);
+    }
+
+    public List<T> Children(string id) {
+        return this.ChildrenOf("", id);
+    }
+
+    public List<T> ChildrenOf(string table, int id) {
+        Rel rel = Rel.Derive(this.meta, table);
+        if (rel == null) { return new List<T>(); }
+        Select q = Select.Create(this.db, this.meta);
+        if (this.inner.includeDeleted) { q.WithDeleted(); }
+        rel.Apply(q, (long)id);
+        return this.MapAll(q.Rows());
+    }
+
+    public List<T> ChildrenOf(string table, string id) {
+        Rel rel = Rel.Derive(this.meta, table);
+        if (rel == null) { return new List<T>(); }
+        Select q = Select.Create(this.db, this.meta);
+        if (this.inner.includeDeleted) { q.WithDeleted(); }
+        rel.Apply(q, id);
+        return this.MapAll(q.Rows());
+    }
+
+    public async List<T> ChildrenAsync(int id) {
+        return await this.ChildrenOfAsync("", id);
+    }
+
+    public async List<T> ChildrenAsync(string id) {
+        return await this.ChildrenOfAsync("", id);
+    }
+
+    public async List<T> ChildrenOfAsync(string table, int id) {
+        Rel rel = Rel.Derive(this.meta, table);
+        if (rel == null) { return new List<T>(); }
+        Select q = Select.Create(this.db, this.meta);
+        if (this.inner.includeDeleted) { q.WithDeleted(); }
+        rel.Apply(q, (long)id);
+        DbResult rows = await q.RowsAsync();
+        return this.MapAll(rows);
+    }
+
+    public async List<T> ChildrenOfAsync(string table, string id) {
+        Rel rel = Rel.Derive(this.meta, table);
+        if (rel == null) { return new List<T>(); }
+        Select q = Select.Create(this.db, this.meta);
+        if (this.inner.includeDeleted) { q.WithDeleted(); }
+        rel.Apply(q, id);
+        DbResult rows = await q.RowsAsync();
+        return this.MapAll(rows);
+    }
+
+    List<T> MapAll(DbResult r) {
+        List<T> list = new List<T>();
+        if (r == null) { return list; }
+        List<int> colIndices = ResolveColIndices(r, this.meta);
+        int totalRows = r.RowCount();
+        if (totalRows > 0) { list.Reserve(totalRows); }
+        for (int i = 0; i < totalRows; i = i + 1) {
+            list.Add(MapRow(r, i, this.meta, colIndices));
+        }
+        return list;
+    }
+
+    public T First() {
+        SelectQuery<T> query = this.Snapshot();
+        if (query.inner.limN != 0) { query.inner.One(); }
+        List<T> list = query.ReadList();
+        return list.Count > 0 ? list[0] : null;
+    }
+
+    public async T FirstAsync() {
+        SelectQuery<T> query = this.Snapshot();
+        if (query.inner.limN != 0) { query.inner.One(); }
+        List<T> list = await query.ReadListAsync();
+        return list.Count > 0 ? list[0] : null;
+    }
+
+    public T ToOne() {
+        return this.First();
+    }
+
+    public async T ToOneAsync() {
+        return await this.FirstAsync();
+    }
+
+    public bool Any() {
+        if (this.inner.limN == 0) { return false; }
+        SelectQuery<T> query = this.Snapshot();
+        if (!query.UseClientWindow()) { return query.inner.Any(); }
+        query.inner.One();
+        query.includeFields.Clear();
+        return query.ReadList().Count > 0;
+    }
+
+    public async bool AnyAsync() {
+        if (this.inner.limN == 0) { return false; }
+        SelectQuery<T> query = this.Snapshot();
+        if (!query.UseClientWindow()) { return await query.inner.AnyAsync(); }
+        query.inner.One();
+        query.includeFields.Clear();
+        List<T> items = await query.ReadListAsync();
+        return items.Count > 0;
+    }
+}

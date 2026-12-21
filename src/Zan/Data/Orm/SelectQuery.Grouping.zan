@@ -1,0 +1,162 @@
+using System;
+using Zan.Data;
+using Zan.Linq;
+
+namespace Zan.Data.Orm;
+
+public partial class SelectQuery<T> {
+    QueryWindow<T> ProjectionWindow() {
+        QueryWindow<T> window = new QueryWindow<T>(0, 0, false);
+        window.Groups = this.NewGroups(false);
+        return window;
+    }
+
+    Select GroupInput() {
+        Select select = this.Unpaged();
+        if (this.groupByField) { select.PrepareGroupInput(); }
+        return select;
+    }
+
+    bool GroupMatches(List<object> group) {
+        if (this.havingPredicate == null) { return true; }
+        if (group == null || group.Count == 0) { return false; }
+        List<object> previous = OrmAggContext.current;
+        OrmAggContext.current = group;
+        try { return this.havingPredicate((T)group[0]); }
+        finally { OrmAggContext.current = previous; }
+    }
+
+    long GroupSortKey(List<object> group) {
+        if (this.orderByLongFn == null || group == null || group.Count == 0) { return 0L; }
+        List<object> previous = OrmAggContext.current;
+        OrmAggContext.current = group;
+        try { return this.orderByLongFn((T)group[0]); }
+        finally { OrmAggContext.current = previous; }
+    }
+
+    // 只移动组下标。排序键每组计算一次，相同键按首次出现的顺序排列。
+    int[] GroupOrder(List<List<object>> buckets) {
+        int count = buckets.Count;
+        int[] order = new int[count];
+        int[] work = new int[count];
+        long[] weights = new long[count];
+        for (int i = 0; i < count; i = i + 1) {
+            order[i] = i;
+            weights[i] = this.GroupSortKey(buckets[i]);
+        }
+        int width = 1;
+        while (width < count) {
+            int lo = 0;
+            while (lo < count) {
+                int mid = width < count - lo ? lo + width : count;
+                int hi = width < count - mid ? mid + width : count;
+                int left = lo;
+                int right = mid;
+                for (int i = lo; i < hi; i = i + 1) {
+                    bool takeLeft = right == hi;
+                    if (left < mid && right < hi) {
+                        long a = weights[order[left]];
+                        long b = weights[order[right]];
+                        takeLeft = this.orderByDesc ? a >= b : a <= b;
+                    }
+                    if (takeLeft) { work[i] = order[left]; left = left + 1; }
+                    else { work[i] = order[right]; right = right + 1; }
+                }
+                lo = hi;
+            }
+            int[] swap = order; order = work; work = swap;
+            width = width < count - width ? width + width : count;
+        }
+        return order;
+    }
+
+    List<List<object>> PageGroups(QueryGroups<T> groups, bool countAll, out int total) {
+        total = 0;
+        List<List<object>> page = new List<List<object>>();
+        if (this.inner.limN == 0 && !countAll) { return page; }
+        if (this.groupByStringFn == null) {
+            if (groups.Single.Count > 0) { page.Add(groups.Single); }
+            total = page.Count;
+            return page;
+        }
+        List<List<object>> buckets = groups.Buckets;
+        int[] order = null;
+        if (this.orderByLongFn != null && buckets.Count > 1) {
+            order = this.GroupOrder(buckets);
+        }
+        int remaining = this.inner.offN > 0 ? this.inner.offN : 0;
+        int limit = this.inner.limN;
+        for (int i = 0; i < buckets.Count && (countAll || limit < 0 || page.Count < limit); i = i + 1) {
+            List<object> group = buckets[order == null ? i : order[i]];
+            if (!this.GroupMatches(group)) { continue; }
+            total = total + 1;
+            if (remaining > 0) { remaining = remaining - 1; }
+            else if (limit < 0 || page.Count < limit) { page.Add(group); }
+        }
+        return page;
+    }
+
+    TReturn ProjectGroup<TReturn>(List<object> group, Func<T, TReturn> selector) {
+        if (selector == null || group == null || group.Count == 0) { return null; }
+        List<object> previous = OrmAggContext.current;
+        OrmAggContext.current = group;
+        try { return selector((T)group[0]); }
+        finally { OrmAggContext.current = previous; }
+    }
+
+    List<TReturn> ReadProjection<TReturn>(Func<T, TReturn> selector) {
+        List<TReturn> result = new List<TReturn>();
+        if (selector == null || this.inner.limN == 0) { return result; }
+        QueryWindow<T> window = this.ProjectionWindow();
+        this.Scan(this.GroupInput(), window);
+        int total = 0;
+        List<List<object>> page = this.PageGroups(window.Groups, false, out total);
+        if (this.includeFields.Count > 0 && page.Count > 0) {
+            this.PopulateNavigationsBatch(this.Representatives(page));
+        }
+        for (int i = 0; i < page.Count; i = i + 1) {
+            result.Add(this.ProjectGroup<TReturn>(page[i], selector));
+        }
+        return result;
+    }
+
+    async List<TReturn> ReadProjectionAsync<TReturn>(Func<T, TReturn> selector) {
+        List<TReturn> result = new List<TReturn>();
+        if (selector == null || this.inner.limN == 0) { return result; }
+        QueryWindow<T> window = this.ProjectionWindow();
+        await this.ScanAsync(this.GroupInput(), window);
+        int total = 0;
+        List<List<object>> page = this.PageGroups(window.Groups, false, out total);
+        if (this.includeFields.Count > 0 && page.Count > 0) {
+            await this.PopulateNavigationsBatchAsync(this.Representatives(page));
+        }
+        for (int i = 0; i < page.Count; i = i + 1) {
+            result.Add(this.ProjectGroup<TReturn>(page[i], selector));
+        }
+        return result;
+    }
+
+    public List<TReturn> ToList<TReturn>(Func<T, TReturn> selector) {
+        return this.Snapshot().ReadProjection<TReturn>(selector);
+    }
+
+    public async List<TReturn> ToListAsync<TReturn>(Func<T, TReturn> selector) {
+        SelectQuery<T> query = this.Snapshot();
+        return await query.ReadProjectionAsync<TReturn>(selector);
+    }
+
+    public TReturn ToOne<TReturn>(Func<T, TReturn> selector) {
+        SelectQuery<T> query = this.Snapshot();
+        if (query.inner.limN != 0) { query.inner.One(); }
+        List<TReturn> list = query.ReadProjection<TReturn>(selector);
+        return list.Count > 0 ? list[0] : null;
+    }
+
+    public async TReturn ToOneAsync<TReturn>(Func<T, TReturn> selector) {
+        SelectQuery<T> query = this.Snapshot();
+        if (query.inner.limN != 0) { query.inner.One(); }
+        List<TReturn> list = await query.ReadProjectionAsync<TReturn>(selector);
+        return list.Count > 0 ? list[0] : null;
+    }
+
+}

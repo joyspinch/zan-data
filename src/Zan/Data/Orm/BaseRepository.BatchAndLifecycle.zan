@@ -1,0 +1,343 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using Zan.Data;
+
+namespace Zan.Data.Orm;
+
+// BaseRepository 横切生命周期（create_at/update_at/is_delete 逻辑删除）与单语句 CASE WHEN 批量更新分片。
+public partial class BaseRepository<T> {
+    public static long NowUnixSeconds() {
+        return DateTime.GetCurrentUnixMilliseconds() / 1000L;
+    }
+
+    public static void StampCreate(T entity) {
+        if (entity == null) { return; }
+        Meta m = Meta.For<T>();
+        if (m.CreateAtCol == null && m.UpdateAtCol == null) { return; }
+        m.StampCreateObject((object)entity, BaseRepository<T>.NowUnixSeconds());
+    }
+
+    public static void StampCreateList(List<T> entities) {
+        if (entities == null || entities.Count == 0) { return; }
+        Meta m = Meta.For<T>();
+        if (m.CreateAtCol == null && m.UpdateAtCol == null) { return; }
+        long nowSec = BaseRepository<T>.NowUnixSeconds();
+        for (int i = 0; i < entities.Count; i = i + 1) {
+            T item = entities[i];
+            if (item != null) { m.StampCreateObject((object)item, nowSec); }
+        }
+    }
+
+    public static void StampUpdate(T entity) {
+        if (entity == null) { return; }
+        Meta m = Meta.For<T>();
+        if (m.UpdateAtCol == null) { return; }
+        m.StampUpdateObject((object)entity, BaseRepository<T>.NowUnixSeconds());
+    }
+
+    public static void StampUpdateList(List<T> entities) {
+        if (entities == null || entities.Count == 0) { return; }
+        Meta m = Meta.For<T>();
+        if (m.UpdateAtCol == null) { return; }
+        long nowSec = BaseRepository<T>.NowUnixSeconds();
+        for (int i = 0; i < entities.Count; i = i + 1) {
+            T item = entities[i];
+            if (item != null) { m.StampUpdateObject((object)item, nowSec); }
+        }
+    }
+
+    private UpdateQuery<T> PrepareSoftDeleteUpdate() {
+        Meta m = Meta.For<T>();
+        UpdateQuery<T> u = this.Update().Set(m.SoftDeleteCol.Col, 1);
+        if (m.UpdateAtCol != null) {
+            long nowSec = BaseRepository<T>.NowUnixSeconds();
+            if (m.UpdateAtCol.I64) { u.Set(m.UpdateAtCol.Col, nowSec); }
+            else { u.Set(m.UpdateAtCol.Col, (int)nowSec); }
+        }
+        return u;
+    }
+
+    public int SoftDeleteById(int id) {
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return this.DeleteById(id); }
+        return this.PrepareSoftDeleteUpdate().WherePk(id).ExecuteAffrows();
+    }
+
+    public async int SoftDeleteByIdAsync(int id) {
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return await this.DeleteByIdAsync(id); }
+        return await this.PrepareSoftDeleteUpdate().WherePk(id).ExecuteAffrowsAsync();
+    }
+
+    public int SoftDeleteById(long id) {
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return this.DeleteById(id); }
+        return this.PrepareSoftDeleteUpdate().WherePk(id).ExecuteAffrows();
+    }
+
+    public async int SoftDeleteByIdAsync(long id) {
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return await this.DeleteByIdAsync(id); }
+        return await this.PrepareSoftDeleteUpdate().WherePk(id).ExecuteAffrowsAsync();
+    }
+
+    public int SoftDeleteById(string id) {
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return this.DeleteById(id); }
+        return this.PrepareSoftDeleteUpdate().WherePk(id).ExecuteAffrows();
+    }
+
+    public async int SoftDeleteByIdAsync(string id) {
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return await this.DeleteByIdAsync(id); }
+        return await this.PrepareSoftDeleteUpdate().WherePk(id).ExecuteAffrowsAsync();
+    }
+
+    public int SoftDeleteByIds(List<int> ids) {
+        if (ids == null || ids.Count == 0) { return 0; }
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return this.DeleteByIds(ids); }
+        string pk = this.Select().PkName();
+        int aff = 0;
+        int i = 0;
+        while (i < ids.Count) {
+            int take = ids.Count - i;
+            if (take > 500) { take = 500; }
+            List<int> chunk = BaseRepository<T>.SliceIdChunk<int>(ids, i, take);
+            aff = BatchWrite.Add(this.GetExecutor(), aff, this.PrepareSoftDeleteUpdate().WhereIn(pk, chunk).ExecuteAffrows());
+            i = i + take;
+        }
+        return aff;
+    }
+
+    public async int SoftDeleteByIdsAsync(List<int> ids) {
+        if (ids == null || ids.Count == 0) { return 0; }
+        Meta m = Meta.For<T>();
+        if (m.SoftDeleteCol == null) { return await this.DeleteByIdsAsync(ids); }
+        string pk = this.Select().PkName();
+        int aff = 0;
+        int i = 0;
+        while (i < ids.Count) {
+            int take = ids.Count - i;
+            if (take > 500) { take = 500; }
+            List<int> chunk = BaseRepository<T>.SliceIdChunk<int>(ids, i, take);
+            aff = BatchWrite.Add(this.GetExecutor(), aff, await this.PrepareSoftDeleteUpdate().WhereIn(pk, chunk).ExecuteAffrowsAsync());
+            i = i + take;
+        }
+        return aff;
+    }
+
+    private static void BindCaseCell(EntityRows<T> rows, int rowIdx, Col c, int prov, DbParams ps) {
+        if (c.Kind == 2 && (prov == DbProvider.PostgreSQL || prov == DbProvider.OpenGauss || prov == DbProvider.Kingbase)) {
+            T item = rows.items[rowIdx];
+            if (item == null) { ps.AddNull(); return; }
+            object obj = (object)item;
+            int fidx = c.FieldIdx >= 0 ? c.FieldIdx : typeof(T).FindField(c.Field);
+            bool b = fidx >= 0 ? obj.GetFieldBoolAt(fidx) : obj.GetFieldBool(c.Field);
+            ps.Add(b ? "true" : "false");
+            return;
+        }
+        rows.BindCol(rowIdx, c, ps);
+    }
+
+    private static long ReadPkInt64(T item, TypeInfo ti, Col pk) {
+        object obj = (object)item;
+        int fidx = pk.FieldIdx >= 0 ? pk.FieldIdx : ti.FindField(pk.Field);
+        if (fidx >= 0) {
+            return pk.I64 ? obj.GetFieldLongAt(fidx) : (long)obj.GetFieldIntAt(fidx);
+        }
+        return pk.I64 ? obj.GetFieldLong(pk.Field) : (long)obj.GetFieldInt(pk.Field);
+    }
+
+    private static string BuildCaseWhenChunkSql(
+        IDbExecutor exec,
+        Meta meta,
+        Col pk,
+        List<Col> setCols,
+        EntityRows<T> chunkRows,
+        out DbParams ps
+    ) {
+        int prov = exec != null ? exec.GetProvider() : DbProvider.SQLite;
+        int rowCount = chunkRows.RowCount();
+        ps = new DbParams();
+        ps.items.Reserve(rowCount * (setCols.Count * 2 + 1));
+
+        string qtbl = Dialect.QuoteIdentifier(prov, meta.Table);
+        string qpk = Dialect.QuoteIdentifier(prov, pk.Col);
+        StringBuilder sb = new StringBuilder(64 + setCols.Count * (rowCount * 22 + 32) + rowCount * 4);
+        sb.Append("UPDATE ");
+        sb.Append(qtbl);
+        sb.Append(" SET ");
+
+        for (int cIdx = 0; cIdx < setCols.Count; cIdx = cIdx + 1) {
+            Col c = setCols[cIdx];
+            if (cIdx > 0) { sb.Append(", "); }
+            sb.Append(Dialect.QuoteIdentifier(prov, c.Col));
+            sb.Append(" = CASE ");
+            sb.Append(qpk);
+            for (int r = 0; r < rowCount; r = r + 1) {
+                sb.Append(" WHEN ? THEN ?");
+                chunkRows.BindCol(r, pk, ps);
+                BaseRepository<T>.BindCaseCell(chunkRows, r, c, prov, ps);
+            }
+            sb.Append(" END");
+        }
+
+        sb.Append(" WHERE ");
+        sb.Append(qpk);
+        sb.Append(" IN (");
+        for (int r = 0; r < rowCount; r = r + 1) {
+            if (r > 0) { sb.Append(", "); }
+            sb.Append("?");
+            chunkRows.BindCol(r, pk, ps);
+        }
+        sb.Append(")");
+        return sb.ToString();
+    }
+
+    private static List<EntityRows<T>> PrepareCaseWhenChunks(List<T> entities, Meta meta, Col pk, int maxRowsPerChunk) {
+        List<EntityRows<T>> chunks = new List<EntityRows<T>>();
+        if (entities == null || entities.Count == 0) { return chunks; }
+        BaseRepository<T>.StampUpdateList(entities);
+        TypeInfo ti = meta.Type.Name.Length > 0 ? meta.Type : typeof(T);
+
+        // 先按 PK 末次写入胜出去重，防止同一 CASE WHEN 语句中前序重复键遮蔽后序新值。
+        Dict<long, int> seen = new Dict<long, int>();
+        List<T> dedup = new List<T>();
+        for (int i = 0; i < entities.Count; i = i + 1) {
+            T e = entities[i];
+            if (e == null) { continue; }
+            long id = BaseRepository<T>.ReadPkInt64(e, ti, pk);
+            int idx;
+            if (seen.TryGetValue(id, out idx)) {
+                dedup[idx] = e;
+            } else {
+                seen[id] = dedup.Count;
+                dedup.Add(e);
+            }
+        }
+
+        int pos = 0;
+        while (pos < dedup.Count) {
+            int take = dedup.Count - pos;
+            if (take > maxRowsPerChunk) { take = maxRowsPerChunk; }
+            EntityRows<T> er = new EntityRows<T>();
+            er.items.Reserve(take);
+            for (int j = 0; j < take; j = j + 1) {
+                er.Add(dedup[pos + j]);
+            }
+            chunks.Add(er);
+            pos = pos + take;
+        }
+        return chunks;
+    }
+
+    // 单语句 CASE WHEN 参数化批量更新：把 N 次网络往返收敛为单条 SQL（自动按 1800 参数预算分片）。
+    public int UpdateBatchCase(List<T> entities, int chunkSize = 200) {
+        if (entities == null || entities.Count == 0) { return 0; }
+        Meta meta = Meta.For<T>();
+        Col pk = meta.SinglePkCol;
+        if (pk == null || pk.Kind != 0) { return this.UpdateBatch(entities); }
+
+        List<Col> setCols = new List<Col>();
+        for (int i = 0; i < meta.Cols.Count; i = i + 1) {
+            if (!meta.Cols[i].IsPk) { setCols.Add(meta.Cols[i]); }
+        }
+        if (setCols.Count == 0) { return 0; }
+
+        int paramsPerRow = setCols.Count * 2 + 1;
+        int maxByParam = 1800 / paramsPerRow;
+        if (maxByParam < 1) { maxByParam = 1; }
+        int effChunk = chunkSize <= 0 ? 200 : chunkSize;
+        if (effChunk > maxByParam) { effChunk = maxByParam; }
+
+        List<EntityRows<T>> chunks = BaseRepository<T>.PrepareCaseWhenChunks(entities, meta, pk, effChunk);
+        if (chunks.Count == 0) { return 0; }
+
+        IDbExecutor exec = this.GetExecutor();
+        if (this.uow != null || this.zsql == null || chunks.Count == 1) {
+            int aff = 0;
+            for (int i = 0; i < chunks.Count; i = i + 1) {
+                DbParams ps;
+                string sql = BaseRepository<T>.BuildCaseWhenChunkSql(exec, meta, pk, setCols, chunks[i], out ps);
+                aff = BatchWrite.Add(exec, aff, exec.Execute(sql, ps));
+            }
+            return aff;
+        }
+
+        IUnitOfWork tx = this.zsql.CreateUnitOfWork();
+        int totalAff = 0;
+        try {
+            for (int i = 0; i < chunks.Count; i = i + 1) {
+                DbParams ps;
+                string sql = BaseRepository<T>.BuildCaseWhenChunkSql(tx, meta, pk, setCols, chunks[i], out ps);
+                totalAff = BatchWrite.Add(tx, totalAff, tx.Execute(sql, ps));
+            }
+            tx.Commit();
+        } catch (Exception) {
+            try { tx.Dispose(); } catch (Exception) { /* preserve first error */ }
+            throw;
+        }
+        tx.Dispose();
+        return totalAff;
+    }
+
+    public async int UpdateBatchCaseAsync(List<T> entities, int chunkSize = 200) {
+        if (entities == null || entities.Count == 0) { return 0; }
+        Meta meta = Meta.For<T>();
+        Col pk = meta.SinglePkCol;
+        if (pk == null || pk.Kind != 0) { return await this.UpdateBatchAsync(entities); }
+
+        List<Col> setCols = new List<Col>();
+        for (int i = 0; i < meta.Cols.Count; i = i + 1) {
+            if (!meta.Cols[i].IsPk) { setCols.Add(meta.Cols[i]); }
+        }
+        if (setCols.Count == 0) { return 0; }
+
+        int paramsPerRow = setCols.Count * 2 + 1;
+        int maxByParam = 1800 / paramsPerRow;
+        if (maxByParam < 1) { maxByParam = 1; }
+        int effChunk = chunkSize <= 0 ? 200 : chunkSize;
+        if (effChunk > maxByParam) { effChunk = maxByParam; }
+
+        List<EntityRows<T>> chunks = BaseRepository<T>.PrepareCaseWhenChunks(entities, meta, pk, effChunk);
+        if (chunks.Count == 0) { return 0; }
+
+        IDbExecutor exec = this.GetExecutor();
+        if (this.uow != null || this.zsql == null || chunks.Count == 1) {
+            int aff = 0;
+            for (int i = 0; i < chunks.Count; i = i + 1) {
+                DbParams ps;
+                string sql = BaseRepository<T>.BuildCaseWhenChunkSql(exec, meta, pk, setCols, chunks[i], out ps);
+                int w = await exec.ExecuteAsync(sql, ps);
+                aff = BatchWrite.Add(exec, aff, w);
+            }
+            return aff;
+        }
+
+        IUnitOfWork tx = await this.zsql.CreateUnitOfWorkAsync();
+        int totalAff = 0;
+        try {
+            try {
+                for (int i = 0; i < chunks.Count; i = i + 1) {
+                    DbParams ps;
+                    string sql = BaseRepository<T>.BuildCaseWhenChunkSql(tx, meta, pk, setCols, chunks[i], out ps);
+                    int w = await tx.ExecuteAsync(sql, ps);
+                    totalAff = BatchWrite.Add(tx, totalAff, w);
+                }
+            } catch (Exception) {
+                try { await tx.RollbackAsync(); } catch (Exception) { /* preserve first error */ }
+                throw;
+            }
+            if (!await tx.CommitAsync()) {
+                throw DbException.Of("UpdateBatchCaseAsync: commit failed");
+            }
+        } catch (Exception) {
+            try { tx.Dispose(); } catch (Exception) { /* preserve first error */ }
+            throw;
+        }
+        tx.Dispose();
+        return totalAff;
+    }
+}

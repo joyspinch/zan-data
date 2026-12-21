@@ -7,7 +7,17 @@ using System.Threading;
 namespace Zan.Data.Orm;
 
 // DELETE 删除驱动
-public class DeleteQuery<T> {
+public partial class DeleteQuery<T> {
+    public string ResolveColName(string fieldName) {
+        if (fieldName == null || fieldName.Length == 0 || this.meta == null) { return ""; }
+        Col found = this.meta.Find(fieldName);
+        if (found != null) { return found.Col; }
+        for (int i = 0; i < this.meta.Cols.Count; i = i + 1) {
+            Col c = this.meta.Cols[i];
+            if (c.Field == fieldName || c.Col == fieldName) { return c.Col; }
+        }
+        return fieldName;
+    }
     public Delete inner;
     public Meta meta;
     private List<Func<T, bool>> predicates;

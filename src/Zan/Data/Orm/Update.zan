@@ -396,6 +396,48 @@ public class Update {
         this.wp.AddLong(v);
     }
 
+    public void WhereEq(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereEqCol(this.Provider(), this.RequireCol(c));
+        this.wp.AddDouble(v);
+    }
+
+    public void WhereNe(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " <> ?");
+        this.wp.AddDouble(v);
+    }
+
+    public void WhereEq(string c, bool v) {
+        if (!this.on) { return; }
+        int p = this.Provider();
+        this.AppendWhereEqCol(p, this.RequireCol(c));
+        if (p == DbProvider.PostgreSQL || p == DbProvider.OpenGauss || p == DbProvider.Kingbase) {
+            this.wp.Add(v ? "true" : "false");
+        } else {
+            this.wp.AddInt(v ? 1 : 0);
+        }
+    }
+
+    public void WhereNe(string c, bool v) {
+        if (!this.on) { return; }
+        int p = this.Provider();
+        this.AppendWhereCmpCol(p, this.RequireCol(c), " <> ?");
+        if (p == DbProvider.PostgreSQL || p == DbProvider.OpenGauss || p == DbProvider.Kingbase) {
+            this.wp.Add(v ? "true" : "false");
+        } else {
+            this.wp.AddInt(v ? 1 : 0);
+        }
+    }
+
+    public void WhereLike(string c, string v) {
+        if (!this.on) { return; }
+        int p = this.Provider();
+        string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, p == DbProvider.SqlServer);
+        this.AppendWhereCmpCol(p, this.RequireCol(c), " LIKE ? ESCAPE '!'");
+        this.wp.Add(pat);
+    }
+
     public void WhereGe(string c, int v) {
         if (!this.on) { return; }
         this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " >= ?");

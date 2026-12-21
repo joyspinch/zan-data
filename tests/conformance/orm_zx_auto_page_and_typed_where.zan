@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
+using Zan.Data.Sqlite;
+
+[Table("zx_articles")]
+public class ZxArticle {
+    [Column(IsPrimary = true)]
+    public int id;
+    public int cat_id;
+    public int status;
+    public int score;
+    public string title;
+    public int create_at;
+    public int update_at;
+    public int is_delete;
+}
+
+public class ZxArticleDao : BaseRepository<ZxArticle> {
+    public ZxArticleDao(IDbConnection db) : base(db) {}
+}
+
+class Program {
+    static void Check(bool ok, string label) {
+        if (!ok) {
+            throw new Exception("FAIL: " + label);
+        }
+    }
+
+    static async void Main() {
+        SqliteConnection db = SqliteConnection.Open(":memory:");
+        db.Execute("CREATE TABLE zx_articles (id INTEGER PRIMARY KEY, cat_id INTEGER, status INTEGER, score INTEGER, title TEXT, create_at INTEGER, update_at INTEGER, is_delete INTEGER)");
+        ZxArticleDao dao = new ZxArticleDao(db);
+
+        // 1. Meta 自省校验：SinglePkCol + SoftDeleteCol + CreateAtCol + UpdateAtCol
+        Meta m = Meta.For<ZxArticle>();
+        Check(m.SinglePkCol != null && m.SinglePkCol.Col == "id", "single-pk");
+        Check(m.SoftDeleteCol != null && m.SoftDeleteCol.Col == "is_delete", "soft-del-meta");
+        Check(m.CreateAtCol != null && m.CreateAtCol.Col == "create_at", "create-at-meta");
+        Check(m.UpdateAtCol != null && m.UpdateAtCol.Col == "update_at", "update-at-meta");
+
+        // 2. 写入 95 条记录（测试 create_at/update_at 自动打戳，以及 score 有重复键时的确定性深翻页双射）
+        List<ZxArticle> seed = new List<ZxArticle>();
+        for (int i = 1; i <= 95; i = i + 1) {
+            ZxArticle a = new ZxArticle();
+            a.id = i;
+            a.cat_id = (i % 3) + 1;
+            a.status = (i % 2 == 0) ? 1 : 2;
+            a.score = (i * 7) % 15; // 制造大量并列排序键以验证深页翻转与正向分页 100% 双射一致
+            a.title = "Art_" + Convert.ToString(i);
+            a.create_at = 0;
+            a.update_at = 0;
+            a.is_delete = 0;
+            seed.Add(a);
+        }
+        int insAff = dao.InsertBatch(seed);
+        Check(insAff == 95, "insert-batch-95");
+
+        ZxArticle first = dao.FindById(1);
+        Check(first != null && first.create_at > 1700000000 && first.update_at > 1700000000, "auto-stamp-create");
+
+        // 3. 验证单主键覆盖索引计数 SQL：SELECT COUNT(t."id") + 自动注入 t."is_delete" = 0
+        string countPkSql = dao.Select().inner.BuildCountPk();
+        Check(countPkSql == "SELECT COUNT(t.\"id\") FROM \"zx_articles\" t WHERE t.\"is_delete\" = 0", "count-pk-sql: " + countPkSql);
+        // 既有 BuildCount() 金样保持不变（附加软删过滤）
+        string countStarSql = dao.Select().inner.BuildCount();
+        Check(countStarSql == "SELECT COUNT(*) FROM \"zx_articles\" t WHERE t.\"is_delete\" = 0", "count-star-sql: " + countStarSql);
+
+        // 4. 逻辑删除软删闭环 + WithDeleted 豁免 + 显式查询 is_delete=1 自动识别
+        Check(dao.SoftDeleteById(5) == 1, "soft-del-5");
+        List<int> delBatch = new List<int> { 10, 15 };
+        Check(await dao.SoftDeleteByIdsAsync(delBatch) == 2, "soft-del-10-15");
+
+        Check(dao.Count() == 92, "count-after-soft-del");
+        Check(dao.WithDeleted().Count() == 95, "count-with-deleted");
+        Check(dao.FindById(5) == null, "find-soft-deleted-hidden");
+        ZxArticle del5 = dao.WithDeleted().WherePk(5).First();
+        Check(del5 != null && del5.is_delete == 1 && del5.update_at >= first.update_at, "with-deleted-visible");
+
+        // 显式指定 WhereEq(x => x.is_delete, 1) 时不应叠加 is_delete = 0 造成恒假
+        int recycleCount = dao.WhereEq(x => x.is_delete, 1).Count();
+        Check(recycleCount == 3, "explicit-is-delete-query");
+
+        // 5. 编译期零裸字符串类型化字段选择器条件链（捕获运行期局部变量零 E3103、零闭包分配）
+        int targetCat = 2;
+        bool filterStatus = true;
+        int targetStatus = 1;
+        int minScore = 1;
+        string kw = "Art_2";
+        List<ZxArticle> filtered = await dao
+            .WhereEq(x => x.cat_id, targetCat)
+            .WhereEqIf(filterStatus, x => x.status, targetStatus)
+            .WhereGe(x => x.score, minScore)
+            .WhereLikeIf(kw.Length > 0, x => x.title, kw)
+            .OrderByDescending(x => x.id)
+            .ToListAsync();
+        Check(filtered.Count == 2 && filtered[0].id == 28 && filtered[1].id == 22, "typed-where-chain-nonempty");
+        for (int i = 0; i < filtered.Count; i = i + 1) {
+            ZxArticle item = filtered[i];
+            Check(item.is_delete == 0 && item.cat_id == 2 && item.status == 1 && item.score >= 1 && item.title.Contains("Art_2"), "typed-where-row");
+            if (i > 0) { Check(filtered[i - 1].id > item.id, "typed-where-order-desc"); }
+        }
+
+        // UpdateQuery 与 DeleteQuery 的编译期字段选择器条件链下推
+        int updTargetId = 2;
+        int updAff = await dao.Update()
+            .Set(x => x.score, 999)
+            .WhereEq(x => x.id, updTargetId)
+            .WhereEqIf(true, x => x.is_delete, 0)
+            .ExecuteAffrowsAsync();
+        Check(updAff == 1 && dao.FindById(2).score == 999, "typed-update-where");
+
+        int physDelAff = dao.Delete()
+            .WhereEq(x => x.id, 15)
+            .WhereEq(x => x.is_delete, 1)
+            .ExecuteAffrows();
+        Check(physDelAff == 1 && dao.WithDeleted().Count() == 94, "typed-delete-where");
+
+        // 6. ZxPHP ToPageAuto / ToPageAutoAsync 全页码（含过半深页反向扫描 + 尾页非整页）与正向查询逐行严格一致验证
+        // 当前有效未删记录 92 条，pageSize = 10 -> 共 10 页（第 6..10 页触发过半深页反向扫描 + 两段式延迟关联）
+        for (int pg = 1; pg <= 10; pg = pg + 1) {
+            PageResult<ZxArticle> expected = dao.Select()
+                .OrderByDescending(x => x.score)
+                .OrderBy(x => x.id)
+                .ToPageResult(pg, 10);
+            PageResult<ZxArticle> autoSync = dao.Select()
+                .OrderByDescending(x => x.score)
+                .ToPageAuto(pg, 10);
+            PageResult<ZxArticle> autoAsync = await dao.Select()
+                .OrderByDescending(x => x.score)
+                .ToPageAutoAsync(pg, 10);
+            Check(autoSync.total == 92 && autoSync.totalPages == 10, "auto-meta-p" + Convert.ToString(pg));
+            Check(autoSync.items.Count == expected.items.Count && autoAsync.items.Count == expected.items.Count, "auto-len-p" + Convert.ToString(pg));
+            for (int k = 0; k < expected.items.Count; k = k + 1) {
+                Check(autoSync.items[k].id == expected.items[k].id, "auto-sync-match-p" + Convert.ToString(pg) + "-k" + Convert.ToString(k));
+                Check(autoAsync.items[k].id == expected.items[k].id, "auto-async-match-p" + Convert.ToString(pg) + "-k" + Convert.ToString(k));
+            }
+        }
+
+        // 7. 单语句 CASE WHEN 参数化批量更新（含同批重复主键末次写入胜出）
+        ZxArticle b1 = dao.FindById(1);
+        b1.title = "Batch_V1";
+        ZxArticle b1Dup = dao.FindById(1);
+        b1Dup.title = "Batch_V2_LastWins";
+        b1Dup.score = 777;
+        ZxArticle b3 = dao.FindById(3);
+        b3.title = "Batch_Row3";
+        b3.score = 888;
+        List<ZxArticle> batchList = new List<ZxArticle> { b1, b3, b1Dup };
+        int caseAff = await dao.UpdateBatchCaseAsync(batchList);
+        Check(caseAff == 2, "case-when-aff-2");
+        Check(dao.FindById(1).title == "Batch_V2_LastWins" && dao.FindById(1).score == 777, "case-when-dup-last-wins");
+        Check(dao.FindById(3).title == "Batch_Row3" && dao.FindById(3).score == 888, "case-when-row3");
+
+        // 8. 零中间字典直写 JSON 序列化（OrmJson / PageResult.ToJson）
+        PageResult<ZxArticle> p1 = dao.WhereIn(x => x.id, new List<int> { 1, 3 }).OrderBy(x => x.id).ToPageAuto(1, 10);
+        string pJson = p1.ToJson();
+        Check(pJson.Contains("\"total\":2") && pJson.Contains("\"Batch_V2_LastWins\"") && pJson.Contains("\"Batch_Row3\""), "page-direct-json");
+
+        db.Close();
+        Console.WriteLine("PASS orm_zx_auto_page_and_typed_where");
+    }
+}

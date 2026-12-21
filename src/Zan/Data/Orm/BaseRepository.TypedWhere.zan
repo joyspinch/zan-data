@@ -1,0 +1,333 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+
+namespace Zan.Data.Orm;
+
+// 编译期零裸字符串字段选择器条件链（由 zanc MirLowerer.Orm 在编译期降级为 *Field 调用，零闭包分配、零表达式树捕获限制）。
+public partial class BaseRepository<T> {
+    public SelectQuery<T> WhereEqField(string field, int val) {
+        return this.Select().WhereEqField(field, val);
+    }
+    public SelectQuery<T> WhereEq(Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, int val) {
+        return this.Select().WhereEqIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqField(string field, long val) {
+        return this.Select().WhereEqField(field, val);
+    }
+    public SelectQuery<T> WhereEq(Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, long val) {
+        return this.Select().WhereEqIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqField(string field, double val) {
+        return this.Select().WhereEqField(field, val);
+    }
+    public SelectQuery<T> WhereEq(Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, double val) {
+        return this.Select().WhereEqIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqField(string field, string val) {
+        return this.Select().WhereEqField(field, val);
+    }
+    public SelectQuery<T> WhereEq(Func<T, string> expr, string val) {
+        throw new NotSupportedException("BaseRepository.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, string val) {
+        return this.Select().WhereEqIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, string> expr, string val) {
+        throw new NotSupportedException("BaseRepository.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqField(string field, bool val) {
+        return this.Select().WhereEqField(field, val);
+    }
+    public SelectQuery<T> WhereEq(Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("BaseRepository.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, bool val) {
+        return this.Select().WhereEqIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("BaseRepository.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeField(string field, int val) {
+        return this.Select().WhereNeField(field, val);
+    }
+    public SelectQuery<T> WhereNe(Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, int val) {
+        return this.Select().WhereNeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeField(string field, long val) {
+        return this.Select().WhereNeField(field, val);
+    }
+    public SelectQuery<T> WhereNe(Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, long val) {
+        return this.Select().WhereNeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeField(string field, double val) {
+        return this.Select().WhereNeField(field, val);
+    }
+    public SelectQuery<T> WhereNe(Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, double val) {
+        return this.Select().WhereNeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeField(string field, string val) {
+        return this.Select().WhereNeField(field, val);
+    }
+    public SelectQuery<T> WhereNe(Func<T, string> expr, string val) {
+        throw new NotSupportedException("BaseRepository.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, string val) {
+        return this.Select().WhereNeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, string> expr, string val) {
+        throw new NotSupportedException("BaseRepository.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeField(string field, bool val) {
+        return this.Select().WhereNeField(field, val);
+    }
+    public SelectQuery<T> WhereNe(Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("BaseRepository.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, bool val) {
+        return this.Select().WhereNeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("BaseRepository.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGtField(string field, int val) {
+        return this.Select().WhereGtField(field, val);
+    }
+    public SelectQuery<T> WhereGt(Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereGt requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGtIfField(bool cond, string field, int val) {
+        return this.Select().WhereGtIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereGtIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereGtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGtField(string field, long val) {
+        return this.Select().WhereGtField(field, val);
+    }
+    public SelectQuery<T> WhereGt(Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereGt requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGtIfField(bool cond, string field, long val) {
+        return this.Select().WhereGtIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereGtIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereGtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGtField(string field, double val) {
+        return this.Select().WhereGtField(field, val);
+    }
+    public SelectQuery<T> WhereGt(Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereGt requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGtIfField(bool cond, string field, double val) {
+        return this.Select().WhereGtIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereGtIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereGtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGeField(string field, int val) {
+        return this.Select().WhereGeField(field, val);
+    }
+    public SelectQuery<T> WhereGe(Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereGe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGeIfField(bool cond, string field, int val) {
+        return this.Select().WhereGeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereGeIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereGeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGeField(string field, long val) {
+        return this.Select().WhereGeField(field, val);
+    }
+    public SelectQuery<T> WhereGe(Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereGe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGeIfField(bool cond, string field, long val) {
+        return this.Select().WhereGeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereGeIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereGeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGeField(string field, double val) {
+        return this.Select().WhereGeField(field, val);
+    }
+    public SelectQuery<T> WhereGe(Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereGe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereGeIfField(bool cond, string field, double val) {
+        return this.Select().WhereGeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereGeIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereGeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLtField(string field, int val) {
+        return this.Select().WhereLtField(field, val);
+    }
+    public SelectQuery<T> WhereLt(Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereLt requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLtIfField(bool cond, string field, int val) {
+        return this.Select().WhereLtIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereLtIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereLtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLtField(string field, long val) {
+        return this.Select().WhereLtField(field, val);
+    }
+    public SelectQuery<T> WhereLt(Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereLt requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLtIfField(bool cond, string field, long val) {
+        return this.Select().WhereLtIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereLtIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereLtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLtField(string field, double val) {
+        return this.Select().WhereLtField(field, val);
+    }
+    public SelectQuery<T> WhereLt(Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereLt requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLtIfField(bool cond, string field, double val) {
+        return this.Select().WhereLtIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereLtIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereLtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLeField(string field, int val) {
+        return this.Select().WhereLeField(field, val);
+    }
+    public SelectQuery<T> WhereLe(Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereLe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLeIfField(bool cond, string field, int val) {
+        return this.Select().WhereLeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereLeIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("BaseRepository.WhereLeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLeField(string field, long val) {
+        return this.Select().WhereLeField(field, val);
+    }
+    public SelectQuery<T> WhereLe(Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereLe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLeIfField(bool cond, string field, long val) {
+        return this.Select().WhereLeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereLeIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("BaseRepository.WhereLeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLeField(string field, double val) {
+        return this.Select().WhereLeField(field, val);
+    }
+    public SelectQuery<T> WhereLe(Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereLe requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLeIfField(bool cond, string field, double val) {
+        return this.Select().WhereLeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereLeIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("BaseRepository.WhereLeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereInField(string field, List<int> vals) {
+        return this.Select().WhereInField(field, vals);
+    }
+    public SelectQuery<T> WhereIn(Func<T, int> expr, List<int> vals) {
+        throw new NotSupportedException("BaseRepository.WhereIn requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereInIfField(bool cond, string field, List<int> vals) {
+        return this.Select().WhereInIfField(cond, field, vals);
+    }
+    public SelectQuery<T> WhereInIf(bool cond, Func<T, int> expr, List<int> vals) {
+        throw new NotSupportedException("BaseRepository.WhereInIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereInField(string field, List<long> vals) {
+        return this.Select().WhereInField(field, vals);
+    }
+    public SelectQuery<T> WhereIn(Func<T, long> expr, List<long> vals) {
+        throw new NotSupportedException("BaseRepository.WhereIn requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereInIfField(bool cond, string field, List<long> vals) {
+        return this.Select().WhereInIfField(cond, field, vals);
+    }
+    public SelectQuery<T> WhereInIf(bool cond, Func<T, long> expr, List<long> vals) {
+        throw new NotSupportedException("BaseRepository.WhereInIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereInField(string field, List<string> vals) {
+        return this.Select().WhereInField(field, vals);
+    }
+    public SelectQuery<T> WhereIn(Func<T, string> expr, List<string> vals) {
+        throw new NotSupportedException("BaseRepository.WhereIn requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereInIfField(bool cond, string field, List<string> vals) {
+        return this.Select().WhereInIfField(cond, field, vals);
+    }
+    public SelectQuery<T> WhereInIf(bool cond, Func<T, string> expr, List<string> vals) {
+        throw new NotSupportedException("BaseRepository.WhereInIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLikeField(string field, string val) {
+        return this.Select().WhereLikeField(field, val);
+    }
+    public SelectQuery<T> WhereLike(Func<T, string> expr, string val) {
+        throw new NotSupportedException("BaseRepository.WhereLike requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereLikeIfField(bool cond, string field, string val) {
+        return this.Select().WhereLikeIfField(cond, field, val);
+    }
+    public SelectQuery<T> WhereLikeIf(bool cond, Func<T, string> expr, string val) {
+        throw new NotSupportedException("BaseRepository.WhereLikeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereIsNullField(string field) {
+        return this.Select().WhereIsNullField(field);
+    }
+    public SelectQuery<T> WhereIsNull(Func<T, string> expr) {
+        throw new NotSupportedException("BaseRepository.WhereIsNull requires a direct field selector lambda (x => x.Field)");
+    }
+    public SelectQuery<T> WhereIsNotNullField(string field) {
+        return this.Select().WhereIsNotNullField(field);
+    }
+    public SelectQuery<T> WhereIsNotNull(Func<T, string> expr) {
+        throw new NotSupportedException("BaseRepository.WhereIsNotNull requires a direct field selector lambda (x => x.Field)");
+    }
+}

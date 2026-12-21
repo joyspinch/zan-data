@@ -1,0 +1,74 @@
+using System;
+using System.Text;
+using Zan.Json;
+
+namespace Zan.Data.Orm;
+
+// 实体、列表与分页结果零中间字典（零 StrMap / Keys 二次拷贝）直写 JSON 序列化器。
+public static class OrmJson {
+    public static void WriteEntity<T>(JsonWriter writer, T item) {
+        if (writer == null) { throw new ArgumentNullException("writer"); }
+        if (item == null) {
+            writer.WriteNull();
+            return;
+        }
+        writer.WriteEntity<T>(item);
+    }
+
+    public static void WriteList<T>(JsonWriter writer, List<T> items) {
+        if (writer == null) { throw new ArgumentNullException("writer"); }
+        writer.WriteStartArray();
+        if (items != null) {
+            for (int i = 0; i < items.Count; i = i + 1) {
+                T item = items[i];
+                if (item == null) {
+                    writer.WriteNull();
+                } else {
+                    writer.WriteEntity<T>(item);
+                }
+            }
+        }
+        writer.WriteEndArray();
+    }
+
+    public static void WritePage<T>(JsonWriter writer, PageResult<T> page) {
+        if (writer == null) { throw new ArgumentNullException("writer"); }
+        if (page == null) {
+            writer.WriteNull();
+            return;
+        }
+        writer.WriteStartObject();
+        writer.WritePropertyName("items");
+        OrmJson.WriteList<T>(writer, page.items);
+        writer.WriteProperty("total", page.total);
+        writer.WriteProperty("page", page.page);
+        writer.WriteProperty("pageSize", page.pageSize);
+        writer.WriteProperty("totalPages", page.totalPages);
+        writer.WriteEndObject();
+    }
+
+    public static string ToJson<T>(T item) {
+        if (item == null) { return "null"; }
+        StringBuilder sb = new StringBuilder(128);
+        JsonWriter writer = new JsonWriter(sb);
+        writer.WriteEntity<T>(item);
+        return sb.ToString();
+    }
+
+    public static string ListToJson<T>(List<T> items) {
+        int count = items != null ? items.Count : 0;
+        StringBuilder sb = new StringBuilder(count > 0 ? count * 96 : 2);
+        JsonWriter writer = new JsonWriter(sb);
+        OrmJson.WriteList<T>(writer, items);
+        return sb.ToString();
+    }
+
+    public static string PageToJson<T>(PageResult<T> page) {
+        if (page == null) { return "null"; }
+        int count = page.items != null ? page.items.Count : 0;
+        StringBuilder sb = new StringBuilder(64 + count * 96);
+        JsonWriter writer = new JsonWriter(sb);
+        OrmJson.WritePage<T>(writer, page);
+        return sb.ToString();
+    }
+}

@@ -316,6 +316,72 @@ public class Delete {
         this.ps.AddLong(v);
     }
 
+    public void WhereEq(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereEqCol(this.Provider(), this.RequireCol(c));
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereNe(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " <> ?");
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereEq(string c, bool v) {
+        if (!this.on) { return; }
+        int p = this.Provider();
+        this.AppendWhereEqCol(p, this.RequireCol(c));
+        if (p == DbProvider.PostgreSQL || p == DbProvider.OpenGauss || p == DbProvider.Kingbase) {
+            this.ps.Add(v ? "true" : "false");
+        } else {
+            this.ps.AddInt(v ? 1 : 0);
+        }
+    }
+
+    public void WhereNe(string c, bool v) {
+        if (!this.on) { return; }
+        int p = this.Provider();
+        this.AppendWhereCmpCol(p, this.RequireCol(c), " <> ?");
+        if (p == DbProvider.PostgreSQL || p == DbProvider.OpenGauss || p == DbProvider.Kingbase) {
+            this.ps.Add(v ? "true" : "false");
+        } else {
+            this.ps.AddInt(v ? 1 : 0);
+        }
+    }
+
+    public void WhereGe(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " >= ?");
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereLe(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " <= ?");
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereGt(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " > ?");
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereLt(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " < ?");
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereLike(string c, string v) {
+        if (!this.on) { return; }
+        int p = this.Provider();
+        string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, p == DbProvider.SqlServer);
+        this.AppendWhereCmpCol(p, this.RequireCol(c), " LIKE ? ESCAPE '!'");
+        this.ps.Add(pat);
+    }
+
     public void WhereIsNull(string c) {
         if (!this.on) { return; }
         this.AppendWhereCmpCol(this.Provider(), this.RequireCol(c), " IS NULL");

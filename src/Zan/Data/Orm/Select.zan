@@ -7,7 +7,9 @@ namespace Zan.Data.Orm;
 
 // 类型化 SELECT 链的运行期实现：条件片段、绑定值、分组、排序、
 // 分页、连接与终端 SQL 都在这里，一份实现服务所有实体。
-public class Select {
+public partial class Select {
+    internal bool includeDeleted;
+    private bool hasExplicitSoftDelete;
     public IDbExecutor db;
     public Meta meta;
     public string tbl;
@@ -54,6 +56,8 @@ public class Select {
             this.navOn = null;
         }
         this.forUpdate = false;
+        this.includeDeleted = false;
+        this.hasExplicitSoftDelete = false;
     }
 
     public static Select Create(IDbExecutor db, Meta meta) {
@@ -133,6 +137,8 @@ public class Select {
         copy.offN = this.offN;
         copy.on = this.on;
         copy.forUpdate = this.forUpdate;
+        copy.includeDeleted = this.includeDeleted;
+        copy.hasExplicitSoftDelete = this.hasExplicitSoftDelete;
         if (this.navOn != null) {
             for (int i = 0; i < this.navOn.Count; i = i + 1) {
                 copy.navOn[i] = this.navOn[i];
@@ -208,8 +214,23 @@ public class Select {
 
     public void Distinct() { this.distinct = true; }
 
+    public void WithDeleted() { this.includeDeleted = true; }
+
+    private bool NeedSoftDeleteFilter() {
+        return this.meta != null && this.meta.SoftDeleteCol != null && !this.includeDeleted && !this.hasExplicitSoftDelete;
+    }
+
+    private void TrackColMention(string col) {
+        if (this.meta != null && this.meta.SoftDeleteCol != null && col == this.meta.SoftDeleteCol.Col) {
+            this.hasExplicitSoftDelete = true;
+        }
+    }
+
     public void W(string f) {
         if (!this.on || f == null || f.Length == 0) { return; }
+        if (this.meta != null && this.meta.SoftDeleteCol != null && f.IndexOf(this.meta.SoftDeleteCol.Col) >= 0) {
+            this.hasExplicitSoftDelete = true;
+        }
         int fl = f.Length;
         int need = (this.wLen > 0 ? 5 : 0) + fl;
         if (this.wBuf == null || this.wLen + need > this.wBuf.Length) { this.GrowW(need); }
@@ -261,6 +282,7 @@ public class Select {
         int cnt = v.Count();
         for (int i = 0; i < cnt; i = i + 1) {
             string c = this.meta.Require(v.NameAt(i));
+            this.TrackColMention(c);
             int nl = c.Length;
             int need = 16 + nl;
             if (this.wBuf == null || this.wLen + need > this.wBuf.Length) { this.GrowW(need); }
@@ -301,6 +323,7 @@ public class Select {
         if (!this.meta.Has(n)) {
             throw new Exception(this.meta.Table + " has no column: " + c);
         }
+        this.TrackColMention(n);
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
         return "t." + Dialect.QuoteIdentifier(pv, n);
     }
@@ -315,6 +338,7 @@ public class Select {
         if (!this.meta.Has(n)) {
             throw new Exception(this.meta.Table + " has no column: " + c);
         }
+        this.TrackColMention(n);
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
         byte oq = 34; byte cq = 34;
         if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
@@ -381,6 +405,44 @@ public class Select {
         if (!this.on) { return; }
         this.AppendWhereCmp(c, 3);
         this.ps.AddLong(v);
+    }
+
+    public void WhereEq(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, 0);
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereNe(string c, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, 3);
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereEq(string c, bool v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, 0);
+        int pv = this.Provider();
+        if (pv == DbProvider.PostgreSQL || pv == DbProvider.OpenGauss || pv == DbProvider.Kingbase) {
+            this.ps.Add(v ? "true" : "false");
+        } else {
+            this.ps.AddInt(v ? 1 : 0);
+        }
+    }
+
+    public void WhereNe(string c, bool v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, 3);
+        int pv = this.Provider();
+        if (pv == DbProvider.PostgreSQL || pv == DbProvider.OpenGauss || pv == DbProvider.Kingbase) {
+            this.ps.Add(v ? "true" : "false");
+        } else {
+            this.ps.AddInt(v ? 1 : 0);
+        }
+    }
+
+    public void WhereLike(string c, string v) {
+        this.WhereLikeAny(c, v);
     }
 
     public void WherePk(int id) {
@@ -504,6 +566,7 @@ public class Select {
         if (!this.meta.Has(n)) {
             throw new Exception(this.meta.Table + " has no column: " + c);
         }
+        this.TrackColMention(n);
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
         byte oq = 34; byte cq = 34;
         if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
@@ -850,13 +913,22 @@ public class Select {
 
         int tblLen = this.tbl.Length;
         int customLen = customSel != null ? customSel.Length : 0;
+        bool autoSoftDel = this.NeedSoftDeleteFilter();
+        int softDelLen = autoSoftDel ? (this.meta.SoftDeleteCol.Col.Length + 16) : 0;
         int totalCap = 256 + selList.Length + customLen + tblLen + navSelTotal + navJoinTotal
-            + this.wLen + this.gbLen + this.hLen + (includeOrder ? this.obLen : 0);
+            + this.wLen + softDelLen + this.gbLen + this.hLen + (includeOrder ? this.obLen : 0);
 
         byte[] buf = new byte[totalCap];
         int p = 0;
 
-        if (mode == 3) {
+        if (mode == 5 && this.gbLen == 0 && !this.distinct && this.meta.SinglePkCol != null) {
+            string pkc = this.meta.SinglePkCol.Col;
+            Buffer.CopyString("SELECT COUNT(t.", 0, buf, 0, 15);
+            p = 15;
+            buf[p] = oq; p = p + 1;
+            Buffer.CopyString(pkc, 0, buf, p, pkc.Length); p = p + pkc.Length;
+            buf[p] = cq; buf[p + 1] = 41; p = p + 2;
+        } else if (mode == 3 || mode == 5) {
             if (this.gbLen == 0 && !this.distinct) {
                 Buffer.CopyString("SELECT COUNT(*)", 0, buf, 0, 15);
                 p = 15;
@@ -929,7 +1001,7 @@ public class Select {
             Buffer.CopyString(" WITH (UPDLOCK, ROWLOCK)", 0, buf, p, 24);
             p = p + 24;
         }
-        if ((mode == 0 || mode == 3 || exists) && this.navOn != null) {
+        if ((mode == 0 || mode == 3 || mode == 5 || exists) && this.navOn != null) {
             for (int i = 0; i < this.meta.Navs.Count; i = i + 1) {
                 if (this.navOn[i]) {
                     string jn = this.meta.Navs[i].Join();
@@ -942,11 +1014,25 @@ public class Select {
         }
 
         // WHERE / GROUP BY / HAVING
-        if (this.wLen > 0) {
+        if (this.wLen > 0 || autoSoftDel) {
             Buffer.CopyString(" WHERE ", 0, buf, p, 7);
             p = p + 7;
-            Buffer.BlockCopy(this.wBuf, 0, buf, p, this.wLen);
-            p = p + this.wLen;
+            if (this.wLen > 0) {
+                Buffer.BlockCopy(this.wBuf, 0, buf, p, this.wLen);
+                p = p + this.wLen;
+                if (autoSoftDel) {
+                    Buffer.CopyString(" AND ", 0, buf, p, 5);
+                    p = p + 5;
+                }
+            }
+            if (autoSoftDel) {
+                string sdc = this.meta.SoftDeleteCol.Col;
+                buf[p] = 116; buf[p + 1] = 46; buf[p + 2] = oq; p = p + 3;
+                Buffer.CopyString(sdc, 0, buf, p, sdc.Length); p = p + sdc.Length;
+                buf[p] = cq;
+                Buffer.CopyString(" = 0", 0, buf, p + 1, 4);
+                p = p + 5;
+            }
         }
         if (this.gbLen > 0) {
             Buffer.CopyString(" GROUP BY ", 0, buf, p, 10);
@@ -961,7 +1047,7 @@ public class Select {
             p = p + this.hLen;
         }
 
-        if (mode == 3) {
+        if (mode == 3 || mode == 5) {
             if (this.gbLen > 0 || this.distinct) {
                 if (pv == DbProvider.Oracle) {
                     Buffer.CopyString(") cnt", 0, buf, p, 5);
@@ -994,386 +1080,57 @@ public class Select {
         return Buffer.GetString(buf, 0, p);
     }
 
-    public string BuildTail() {
-        int tot = this.wLen + this.gbLen + this.hLen + this.obLen;
-        if (tot == 0) { return ""; }
-        byte[] buf = new byte[tot + 40];
-        int p = 0;
-        if (this.wLen > 0) {
-            Buffer.CopyString(" WHERE ", 0, buf, p, 7); p = p + 7;
-            Buffer.BlockCopy(this.wBuf, 0, buf, p, this.wLen); p = p + this.wLen;
+    internal bool CanTwoPhaseAutoPage() {
+        if (this.gbLen > 0 || this.hLen > 0 || this.distinct || this.forUpdate) { return false; }
+        if (this.meta == null || this.meta.SinglePkCol == null || this.meta.SinglePkCol.Kind != 0) { return false; }
+        if (this.navOn != null) {
+            for (int i = 0; i < this.navOn.Count; i = i + 1) {
+                if (this.navOn[i]) { return false; }
+            }
         }
-        if (this.gbLen > 0) {
-            Buffer.CopyString(" GROUP BY ", 0, buf, p, 10); p = p + 10;
-            Buffer.BlockCopy(this.gbBuf, 0, buf, p, this.gbLen); p = p + this.gbLen;
-        }
-        if (this.hLen > 0) {
-            Buffer.CopyString(" HAVING ", 0, buf, p, 8); p = p + 8;
-            Buffer.BlockCopy(this.hBuf, 0, buf, p, this.hLen); p = p + this.hLen;
-        }
-        if (this.obLen > 0) {
-            Buffer.CopyString(" ORDER BY ", 0, buf, p, 10); p = p + 10;
-            Buffer.BlockCopy(this.obBuf, 0, buf, p, this.obLen); p = p + this.obLen;
-        }
-        return Buffer.GetString(buf, 0, p);
+        return true;
     }
 
-    void AppendConditions(StringBuilder sb) {
-        if (this.wLen > 0) {
-            sb.Append(" WHERE ");
-            sb.Append(Buffer.GetString(this.wBuf, 0, this.wLen));
+    internal void EnsureDeterministicPkOrder(string pkCol) {
+        if (pkCol == null || pkCol.Length == 0 || !this.meta.Has(pkCol)) { return; }
+        if (this.obLen == 0) {
+            this.OrderBySafe(pkCol);
+            return;
         }
-        if (this.gbLen > 0) {
-            sb.Append(" GROUP BY ");
-            sb.Append(Buffer.GetString(this.gbBuf, 0, this.gbLen));
-        }
-        if (this.hLen > 0) {
-            sb.Append(" HAVING ");
-            sb.Append(Buffer.GetString(this.hBuf, 0, this.hLen));
+        string cur = Buffer.GetString(this.obBuf, 0, this.obLen);
+        string qpk = Dialect.QuoteIdentifier(this.Provider(), pkCol);
+        if (cur.IndexOf(qpk) < 0 && cur.IndexOf(pkCol) < 0) {
+            this.OrderBySafe(pkCol);
         }
     }
 
-    public void Tail(StringBuilder sb) {
-        this.AppendConditions(sb);
-        if (this.obLen > 0) {
-            sb.Append(" ORDER BY ");
-            sb.Append(Buffer.GetString(this.obBuf, 0, this.obLen));
-        }
-    }
-
-    // SQLite / MySQL 不接受单独的 OFFSET。使用各自约定的无限行数。
-    private static string OffsetLimit(int pv) {
-        if (pv == DbProvider.SQLite) { return " LIMIT -1"; }
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { return " LIMIT 18446744073709551615"; }
-        return "";
-    }
-
-    private int WriteLimitOffset(byte[] buf, int p, int pv, int limit, bool ordered) {
-        if (limit >= 0 || this.offN >= 0) {
-            if (pv == DbProvider.SqlServer || pv == DbProvider.Oracle) {
-                int off = this.offN < 0 ? 0 : this.offN;
-                if (!ordered) {
-                    if (this.distinct && pv == DbProvider.SqlServer) {
-                        Buffer.CopyString(" ORDER BY 1", 0, buf, p, 11); p = p + 11;
-                    } else if (pv == DbProvider.SqlServer) {
-                        Buffer.CopyString(" ORDER BY (SELECT 0)", 0, buf, p, 20);
-                        p = p + 20;
-                    } else {
-                        Buffer.CopyString(" ORDER BY (SELECT 0 FROM DUAL)", 0, buf, p, 30);
-                        p = p + 30;
-                    }
-                }
-                Buffer.CopyString(" OFFSET ", 0, buf, p, 8); p = p + 8;
-                p = Select.WriteIntInline(buf, p, off);
-                Buffer.CopyString(" ROWS", 0, buf, p, 5); p = p + 5;
-                if (limit >= 0) {
-                    Buffer.CopyString(" FETCH NEXT ", 0, buf, p, 12); p = p + 12;
-                    p = Select.WriteIntInline(buf, p, limit);
-                    Buffer.CopyString(" ROWS ONLY", 0, buf, p, 10); p = p + 10;
-                }
+    internal bool TryReverseOrderInPlace() {
+        if (this.obLen <= 0 || this.obBuf == null) { return false; }
+        string cur = Buffer.GetString(this.obBuf, 0, this.obLen);
+        if (cur.IndexOf("(") >= 0) { return false; }
+        List<string> parts = cur.Split(",");
+        if (parts.Count == 0) { return false; }
+        StringBuilder sb = new StringBuilder(cur.Length + parts.Count * 5);
+        for (int i = 0; i < parts.Count; i = i + 1) {
+            string term = parts[i].Trim();
+            if (term.Length == 0) { return false; }
+            if (i > 0) { sb.Append(", "); }
+            string upper = term.ToUpper();
+            if (upper.EndsWith(" DESC")) {
+                sb.Append(term.Substring(0, term.Length - 5).Trim());
+            } else if (upper.EndsWith(" ASC")) {
+                sb.Append(term.Substring(0, term.Length - 4).Trim());
+                sb.Append(" DESC");
             } else {
-                if (limit >= 0) {
-                    Buffer.CopyString(" LIMIT ", 0, buf, p, 7); p = p + 7;
-                    p = Select.WriteIntInline(buf, p, limit);
-                }
-                if (limit < 0 && this.offN >= 0) {
-                    string extra = Select.OffsetLimit(pv);
-                    if (extra.Length > 0) {
-                        Buffer.CopyString(extra, 0, buf, p, extra.Length);
-                        p = p + extra.Length;
-                    }
-                }
-                if (this.offN >= 0) {
-                    Buffer.CopyString(" OFFSET ", 0, buf, p, 8); p = p + 8;
-                    p = Select.WriteIntInline(buf, p, this.offN);
-                }
+                sb.Append(term);
+                sb.Append(" DESC");
             }
         }
-        return p;
-    }
-
-    public string BuildLimitOffset() {
-        if (this.limN < 0 && this.offN < 0) { return ""; }
-        int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte[] buf = new byte[128];
-        int p = this.WriteLimitOffset(buf, 0, pv, this.limN, this.obLen > 0);
-        return Buffer.GetString(buf, 0, p);
-    }
-
-    public void AppendLimitOffset(StringBuilder sb) {
-        if (this.limN < 0 && this.offN < 0) { return; }
-        sb.Append(this.BuildLimitOffset());
-    }
-
-    private IDbExecutor RequireDb() {
-        if (this.db == null) { throw new InvalidOperationException("Select executor is null"); }
-        return this.db;
-    }
-
-    public string BuildSelect() {
-        return this.BuildQueryCore(0, null, true, true, true);
-    }
-
-    public DbResult Rows() { return this.RequireDb().Query(this.BuildSelect(), this.ps); }
-
-    internal IDataReader OpenReader() {
-        if (this.db != null && this.db is IReaderExecutor) {
-            IReaderExecutor rex = (IReaderExecutor)this.db;
-            return rex.OpenReader(this.BuildSelect(), this.ps);
-        }
-        return null;
-    }
-
-    internal async void ScanAsync(IAsyncRowSource source, Func<IDataReader, bool> consume) {
-        await source.ScanAsync(this.BuildSelect(), this.ps, consume);
-    }
-
-    public async DbResult RowsAsync() {
-        string sql = this.BuildSelect();
-        return await this.RequireDb().QueryAsync(sql, this.ps);
-    }
-
-    public string BuildCol(string col) {
-        return this.BuildQueryCore(1, col, true, true, false);
-    }
-
-    public string BuildDto(string cols) {
-        return this.BuildQueryCore(1, cols, true, true, true);
-    }
-
-    public List<string> MapCol(DbResult r) {
-        List<string> outp = new List<string>();
-        if (r == null) { return outp; }
-        int row = 0;
-        int n = r.RowCount();
-        while (row < n) {
-            outp.Add(r.GetString(row, 0));
-            row = row + 1;
-        }
-        return outp;
-    }
-
-    public List<string> ToListCol(string col) {
-        return this.MapCol(this.RequireDb().Query(this.BuildCol(col), this.ps));
-    }
-
-    public async List<string> ToListColAsync(string col) {
-        string sql = this.BuildCol(col);
-        DbResult r = await this.RequireDb().QueryAsync(sql, this.ps);
-        return this.MapCol(r);
-    }
-
-    public DbResult Dto(string cols) {
-        return this.RequireDb().Query(this.BuildDto(cols), this.ps);
-    }
-
-    public async DbResult DtoAsync(string cols) {
-        string sql = this.BuildDto(cols);
-        return await this.RequireDb().QueryAsync(sql, this.ps);
-    }
-
-    public void One() { this.limN = 1; }
-
-    public string BuildCount() {
-        return this.BuildQueryCore(3, null, false, false, false);
-    }
-
-    public string BuildAgg(string expr) {
-        return this.BuildQueryCore(2, expr, false, false, false);
-    }
-
-    public DbResult AggR(string expr) {
-        return this.RequireDb().Query(this.BuildAgg(expr), this.ps);
-    }
-
-    public async DbResult AggRAsync(string expr) {
-        string sql = this.BuildAgg(expr);
-        return await this.RequireDb().QueryAsync(sql, this.ps);
-    }
-
-    public int AggI(string expr) {
-        DbResult r = this.AggR(expr);
-        if (r == null || r.RowCount() == 0) { return 0; }
-        return r.GetInt(0, 0);
-    }
-
-    public long AggL(string expr) {
-        DbResult r = this.AggR(expr);
-        if (r == null || r.RowCount() == 0) { return 0; }
-        return r.GetLong(0, 0);
-    }
-
-    public double AggD(string expr) {
-        DbResult r = this.AggR(expr);
-        if (r == null || r.RowCount() == 0) { return 0.0; }
-        return r.GetDouble(0, 0);
-    }
-
-    public async int AggIAsync(string expr) {
-        DbResult r = await this.AggRAsync(expr);
-        if (r == null || r.RowCount() == 0) { return 0; }
-        return r.GetInt(0, 0);
-    }
-
-    public async long AggLAsync(string expr) {
-        DbResult r = await this.AggRAsync(expr);
-        if (r == null || r.RowCount() == 0) { return 0; }
-        return r.GetLong(0, 0);
-    }
-
-    public async double AggDAsync(string expr) {
-        DbResult r = await this.AggRAsync(expr);
-        if (r == null || r.RowCount() == 0) { return 0.0; }
-        return r.GetDouble(0, 0);
-    }
-
-    // 跨库表达式聚合下推：把 ExprNode 渲染为 COALESCE(SUM(<expr>), 0)（参数安全前置拼接，不污染原 ps）。
-    public DbResult SumExprR(ExprNode expr) {
-        DbParams ep = new DbParams();
-        string rendered = ExprSql.Render(expr, ep, this.Provider(), true, this.meta);
-        string sql = this.BuildAgg("COALESCE(SUM(" + rendered + "), 0)");
-        return this.RequireDb().Query(sql, Dialect.Cat(ep, this.ps));
-    }
-
-    public async DbResult SumExprRAsync(ExprNode expr) {
-        DbParams ep = new DbParams();
-        string rendered = ExprSql.Render(expr, ep, this.Provider(), true, this.meta);
-        string sql = this.BuildAgg("COALESCE(SUM(" + rendered + "), 0)");
-        return await this.RequireDb().QueryAsync(sql, Dialect.Cat(ep, this.ps));
-    }
-
-    public long SumExprL(ExprNode expr) {
-        DbResult r = this.SumExprR(expr);
-        return (r == null || r.RowCount() == 0) ? 0L : r.GetLong(0, 0);
-    }
-
-    public async long SumExprLAsync(ExprNode expr) {
-        DbResult r = await this.SumExprRAsync(expr);
-        return (r == null || r.RowCount() == 0) ? 0L : r.GetLong(0, 0);
-    }
-
-    public double SumExprD(ExprNode expr) {
-        DbResult r = this.SumExprR(expr);
-        return (r == null || r.RowCount() == 0) ? 0.0 : r.GetDouble(0, 0);
-    }
-
-    public async double SumExprDAsync(ExprNode expr) {
-        DbResult r = await this.SumExprRAsync(expr);
-        return (r == null || r.RowCount() == 0) ? 0.0 : r.GetDouble(0, 0);
-    }
-
-    // 跨库分组计数下推：SELECT t."groupCol", COUNT(*) FROM ... GROUP BY t."groupCol"
-    public DbResult GroupCountRows(string groupCol) {
-        Select run = this.Snapshot();
-        string qg = run.RequireCol(groupCol);
-        run.GB(qg);
-        return run.Dto(qg + ", COUNT(*)");
-    }
-
-    public async DbResult GroupCountRowsAsync(string groupCol) {
-        Select run = this.Snapshot();
-        string qg = run.RequireCol(groupCol);
-        run.GB(qg);
-        return await run.DtoAsync(qg + ", COUNT(*)");
-    }
-
-    // 跨库分组求和下推：SELECT t."groupCol", COALESCE(SUM(t."sumCol"), 0), COUNT(*) FROM ... GROUP BY t."groupCol"
-    public DbResult GroupSumRows(string groupCol, string sumCol) {
-        Select run = this.Snapshot();
-        string qg = run.RequireCol(groupCol);
-        string qs = run.RequireCol(sumCol);
-        run.GB(qg);
-        return run.Dto(qg + ", COALESCE(SUM(" + qs + "), 0), COUNT(*)");
-    }
-
-    public async DbResult GroupSumRowsAsync(string groupCol, string sumCol) {
-        Select run = this.Snapshot();
-        string qg = run.RequireCol(groupCol);
-        string qs = run.RequireCol(sumCol);
-        run.GB(qg);
-        return await run.DtoAsync(qg + ", COALESCE(SUM(" + qs + "), 0), COUNT(*)");
-    }
-
-    // 跨库多列分组计数与多列求和下推：
-    // SELECT t."g0", t."g1", ..., COUNT(*), COALESCE(SUM(t."s0"), 0), ... FROM ... GROUP BY t."g0", t."g1", ...
-    private string BuildGroupCountSumSelect(Select run, List<string> groupCols, List<string> sumCols) {
-        if (groupCols == null || groupCols.Count == 0) {
-            throw new Exception("GroupCountSumRows requires at least one group column");
-        }
-        StringBuilder sel = new StringBuilder();
-        StringBuilder gb = new StringBuilder();
-        for (int i = 0; i < groupCols.Count; i = i + 1) {
-            string qg = run.RequireCol(groupCols[i]);
-            if (i > 0) {
-                sel.Append(", ");
-                gb.Append(", ");
-            }
-            sel.Append(qg);
-            gb.Append(qg);
-        }
-        run.GB(gb.ToString());
-        sel.Append(", COUNT(*)");
-        if (sumCols != null) {
-            for (int j = 0; j < sumCols.Count; j = j + 1) {
-                string qs = run.RequireCol(sumCols[j]);
-                sel.Append(", COALESCE(SUM(");
-                sel.Append(qs);
-                sel.Append("), 0)");
-            }
-        }
-        return sel.ToString();
-    }
-
-    public DbResult GroupCountSumRows(List<string> groupCols, List<string> sumCols) {
-        Select run = this.Snapshot();
-        string sel = this.BuildGroupCountSumSelect(run, groupCols, sumCols);
-        return run.Dto(sel);
-    }
-
-    public async DbResult GroupCountSumRowsAsync(List<string> groupCols, List<string> sumCols) {
-        Select run = this.Snapshot();
-        string sel = this.BuildGroupCountSumSelect(run, groupCols, sumCols);
-        return await run.DtoAsync(sel);
-    }
-
-    public int Count() {
-        DbResult r = this.RequireDb().Query(this.BuildCount(), this.ps);
-        return r == null || r.RowCount() == 0 ? 0 : r.GetInt(0, 0);
-    }
-
-    public async int CountAsync() {
-        DbResult r = await this.RequireDb().QueryAsync(this.BuildCount(), this.ps);
-        return r == null || r.RowCount() == 0 ? 0 : r.GetInt(0, 0);
-    }
-
-    // 通用 ODBC 和非标准分页引擎保留计数路径，不假定接受 LIMIT 语法。
-    private bool CanLimitAny() {
-        int pv = this.RequireDb().GetProvider();
-        return pv == DbProvider.SQLite || pv == DbProvider.MySQL || pv == DbProvider.MariaDB
-            || pv == DbProvider.PostgreSQL || pv == DbProvider.Kingbase || pv == DbProvider.OpenGauss
-            || pv == DbProvider.SqlServer || pv == DbProvider.Oracle || pv == DbProvider.DuckDB
-            || pv == DbProvider.ClickHouse;
-    }
-
-    private string BuildAny() {
-        return this.BuildQueryCore(4, "1", true, false, false);
-    }
-
-    public bool Any() {
-        if (this.limN == 0) { return false; }
-        if (!this.CanLimitAny()) { return this.Count() > (this.offN > 0 ? this.offN : 0); }
-        DbResult rows = this.RequireDb().Query(this.BuildAny(), this.ps);
-        return rows != null && rows.RowCount() > 0;
-    }
-
-    public async bool AnyAsync() {
-        if (this.limN == 0) { return false; }
-        if (!this.CanLimitAny()) {
-            int offset = this.offN > 0 ? this.offN : 0;
-            int count = await this.CountAsync();
-            return count > offset;
-        }
-        DbResult rows = await this.RequireDb().QueryAsync(this.BuildAny(), this.ps);
-        return rows != null && rows.RowCount() > 0;
+        string rev = sb.ToString();
+        this.obLen = 0;
+        if (this.obBuf.Length < rev.Length) { this.GrowOb(rev.Length); }
+        Buffer.CopyString(rev, 0, this.obBuf, 0, rev.Length);
+        this.obLen = rev.Length;
+        return true;
     }
 }

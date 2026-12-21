@@ -3,7 +3,7 @@ using Zan.Data;
 
 namespace Zan.Data.Orm;
 
-public class UpdateQuery<T> {
+public partial class UpdateQuery<T> {
     public Update inner;
     public Meta meta;
     private List<Func<T, bool>> predicates;
@@ -19,7 +19,7 @@ public class UpdateQuery<T> {
         this.inner = Update.Create(db, this.meta);
     }
 
-    private string ResolveColName(string fieldName) {
+    public string ResolveColName(string fieldName) {
         if (fieldName == null || fieldName.Length == 0 || this.meta == null) { return ""; }
         for (int i = 0; i < this.meta.Cols.Count; i = i + 1) {
             Col c = this.meta.Cols[i];

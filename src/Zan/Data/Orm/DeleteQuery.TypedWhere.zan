@@ -1,0 +1,415 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+
+namespace Zan.Data.Orm;
+
+// 编译期零裸字符串字段选择器条件链（由 zanc MirLowerer.Orm 在编译期降级为 *Field 调用，零闭包分配、零表达式树捕获限制）。
+public partial class DeleteQuery<T> {
+    public DeleteQuery<T> WhereEqField(string field, int val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereEq(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEq(Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqIfField(bool cond, string field, int val) {
+        if (cond) { this.WhereEqField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEqIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqField(string field, long val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereEq(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEq(Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqIfField(bool cond, string field, long val) {
+        if (cond) { this.WhereEqField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEqIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqField(string field, double val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereEq(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEq(Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqIfField(bool cond, string field, double val) {
+        if (cond) { this.WhereEqField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEqIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqField(string field, string val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereEq(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEq(Func<T, string> expr, string val) {
+        throw new NotSupportedException("DeleteQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqIfField(bool cond, string field, string val) {
+        if (cond) { this.WhereEqField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEqIf(bool cond, Func<T, string> expr, string val) {
+        throw new NotSupportedException("DeleteQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqField(string field, bool val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereEq(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEq(Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("DeleteQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereEqIfField(bool cond, string field, bool val) {
+        if (cond) { this.WhereEqField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereEqIf(bool cond, Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("DeleteQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeField(string field, int val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereNe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNe(Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeIfField(bool cond, string field, int val) {
+        if (cond) { this.WhereNeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNeIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeField(string field, long val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereNe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNe(Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeIfField(bool cond, string field, long val) {
+        if (cond) { this.WhereNeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNeIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeField(string field, double val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereNe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNe(Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeIfField(bool cond, string field, double val) {
+        if (cond) { this.WhereNeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNeIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeField(string field, string val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereNe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNe(Func<T, string> expr, string val) {
+        throw new NotSupportedException("DeleteQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeIfField(bool cond, string field, string val) {
+        if (cond) { this.WhereNeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNeIf(bool cond, Func<T, string> expr, string val) {
+        throw new NotSupportedException("DeleteQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeField(string field, bool val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereNe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNe(Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("DeleteQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereNeIfField(bool cond, string field, bool val) {
+        if (cond) { this.WhereNeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereNeIf(bool cond, Func<T, bool> expr, bool val) {
+        throw new NotSupportedException("DeleteQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGtField(string field, int val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereGt(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGt(Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereGt requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGtIfField(bool cond, string field, int val) {
+        if (cond) { this.WhereGtField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGtIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereGtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGtField(string field, long val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereGt(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGt(Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereGt requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGtIfField(bool cond, string field, long val) {
+        if (cond) { this.WhereGtField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGtIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereGtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGtField(string field, double val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereGt(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGt(Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereGt requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGtIfField(bool cond, string field, double val) {
+        if (cond) { this.WhereGtField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGtIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereGtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGeField(string field, int val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereGe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGe(Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereGe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGeIfField(bool cond, string field, int val) {
+        if (cond) { this.WhereGeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGeIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereGeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGeField(string field, long val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereGe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGe(Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereGe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGeIfField(bool cond, string field, long val) {
+        if (cond) { this.WhereGeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGeIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereGeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGeField(string field, double val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereGe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGe(Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereGe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereGeIfField(bool cond, string field, double val) {
+        if (cond) { this.WhereGeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereGeIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereGeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLtField(string field, int val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereLt(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLt(Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereLt requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLtIfField(bool cond, string field, int val) {
+        if (cond) { this.WhereLtField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLtIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereLtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLtField(string field, long val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereLt(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLt(Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereLt requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLtIfField(bool cond, string field, long val) {
+        if (cond) { this.WhereLtField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLtIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereLtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLtField(string field, double val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereLt(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLt(Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereLt requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLtIfField(bool cond, string field, double val) {
+        if (cond) { this.WhereLtField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLtIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereLtIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLeField(string field, int val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereLe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLe(Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereLe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLeIfField(bool cond, string field, int val) {
+        if (cond) { this.WhereLeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLeIf(bool cond, Func<T, int> expr, int val) {
+        throw new NotSupportedException("DeleteQuery.WhereLeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLeField(string field, long val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereLe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLe(Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereLe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLeIfField(bool cond, string field, long val) {
+        if (cond) { this.WhereLeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLeIf(bool cond, Func<T, long> expr, long val) {
+        throw new NotSupportedException("DeleteQuery.WhereLeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLeField(string field, double val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereLe(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLe(Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereLe requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLeIfField(bool cond, string field, double val) {
+        if (cond) { this.WhereLeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLeIf(bool cond, Func<T, double> expr, double val) {
+        throw new NotSupportedException("DeleteQuery.WhereLeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereInField(string field, List<int> vals) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereIn(col, vals); }
+        return this;
+    }
+    public DeleteQuery<T> WhereIn(Func<T, int> expr, List<int> vals) {
+        throw new NotSupportedException("DeleteQuery.WhereIn requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereInIfField(bool cond, string field, List<int> vals) {
+        if (cond) { this.WhereInField(field, vals); }
+        return this;
+    }
+    public DeleteQuery<T> WhereInIf(bool cond, Func<T, int> expr, List<int> vals) {
+        throw new NotSupportedException("DeleteQuery.WhereInIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereInField(string field, List<long> vals) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereIn(col, vals); }
+        return this;
+    }
+    public DeleteQuery<T> WhereIn(Func<T, long> expr, List<long> vals) {
+        throw new NotSupportedException("DeleteQuery.WhereIn requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereInIfField(bool cond, string field, List<long> vals) {
+        if (cond) { this.WhereInField(field, vals); }
+        return this;
+    }
+    public DeleteQuery<T> WhereInIf(bool cond, Func<T, long> expr, List<long> vals) {
+        throw new NotSupportedException("DeleteQuery.WhereInIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereInField(string field, List<string> vals) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereIn(col, vals); }
+        return this;
+    }
+    public DeleteQuery<T> WhereIn(Func<T, string> expr, List<string> vals) {
+        throw new NotSupportedException("DeleteQuery.WhereIn requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereInIfField(bool cond, string field, List<string> vals) {
+        if (cond) { this.WhereInField(field, vals); }
+        return this;
+    }
+    public DeleteQuery<T> WhereInIf(bool cond, Func<T, string> expr, List<string> vals) {
+        throw new NotSupportedException("DeleteQuery.WhereInIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLikeField(string field, string val) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereLike(col, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLike(Func<T, string> expr, string val) {
+        throw new NotSupportedException("DeleteQuery.WhereLike requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereLikeIfField(bool cond, string field, string val) {
+        if (cond) { this.WhereLikeField(field, val); }
+        return this;
+    }
+    public DeleteQuery<T> WhereLikeIf(bool cond, Func<T, string> expr, string val) {
+        throw new NotSupportedException("DeleteQuery.WhereLikeIf requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereIsNullField(string field) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereIsNull(col); }
+        return this;
+    }
+    public DeleteQuery<T> WhereIsNull(Func<T, string> expr) {
+        throw new NotSupportedException("DeleteQuery.WhereIsNull requires a direct field selector lambda (x => x.Field)");
+    }
+    public DeleteQuery<T> WhereIsNotNullField(string field) {
+        string col = this.ResolveColName(field);
+        if (col.Length > 0) { this.inner.WhereIsNotNull(col); }
+        return this;
+    }
+    public DeleteQuery<T> WhereIsNotNull(Func<T, string> expr) {
+        throw new NotSupportedException("DeleteQuery.WhereIsNotNull requires a direct field selector lambda (x => x.Field)");
+    }
+}

@@ -18,6 +18,11 @@ public class Meta {
     public string selList;
     private string selListMySql;
     private string selListMsSql;
+    public int PkColumnCount;
+    public Col SinglePkCol;
+    public Col SoftDeleteCol;
+    public Col CreateAtCol;
+    public Col UpdateAtCol;
     public bool frozen;
 
     public Meta(string entity, string table) {
@@ -30,6 +35,11 @@ public class Meta {
         this.selList = "";
         this.selListMySql = "";
         this.selListMsSql = "";
+        this.PkColumnCount = 0;
+        this.SinglePkCol = null;
+        this.SoftDeleteCol = null;
+        this.CreateAtCol = null;
+        this.UpdateAtCol = null;
         this.frozen = false;
     }
 
@@ -196,8 +206,62 @@ public class Meta {
         this.selList = this.BuildSelectList(DbProvider.SQLite);
         this.selListMySql = this.BuildSelectList(DbProvider.MySQL);
         this.selListMsSql = this.BuildSelectList(DbProvider.SqlServer);
+        int pkCount = 0;
+        Col lastPk = null;
+        for (int i = 0; i < this.Cols.Count; i = i + 1) {
+            Col c = this.Cols[i];
+            if (c.IsPk) {
+                pkCount = pkCount + 1;
+                lastPk = c;
+            }
+        }
+        this.PkColumnCount = pkCount;
+        this.SinglePkCol = pkCount == 1 ? lastPk : null;
+        Col sd = this.Find("is_delete");
+        this.SoftDeleteCol = (sd != null && sd.Kind == 0) ? sd : null;
+        Col ca = this.Find("create_at");
+        this.CreateAtCol = (ca != null && ca.Kind == 0 && !ca.IsPk) ? ca : null;
+        Col ua = this.Find("update_at");
+        this.UpdateAtCol = (ua != null && ua.Kind == 0 && !ua.IsPk) ? ua : null;
         this.frozen = true;
         return this;
+    }
+
+    private static long ReadIntColObject(object obj, TypeInfo ti, Col c) {
+        int fidx = c.FieldIdx >= 0 ? c.FieldIdx : ti.FindField(c.Field);
+        if (fidx >= 0) {
+            return c.I64 ? obj.GetFieldLongAt(fidx) : (long)obj.GetFieldIntAt(fidx);
+        }
+        return c.I64 ? obj.GetFieldLong(c.Field) : (long)obj.GetFieldInt(c.Field);
+    }
+
+    private static void WriteIntColObject(object obj, TypeInfo ti, Col c, long val) {
+        int fidx = c.FieldIdx >= 0 ? c.FieldIdx : ti.FindField(c.Field);
+        if (fidx >= 0) {
+            if (c.I64) { obj.SetFieldLongAt(fidx, val); } else { obj.SetFieldIntAt(fidx, (int)val); }
+        } else {
+            if (c.I64) { obj.SetFieldLong(c.Field, val); } else { obj.SetFieldInt(c.Field, (int)val); }
+        }
+    }
+
+    public void StampCreateObject(object obj, long unixSec) {
+        if (obj == null) { return; }
+        if (this.CreateAtCol == null && this.UpdateAtCol == null) { return; }
+        TypeInfo ti = this.Type;
+        if (this.CreateAtCol != null && Meta.ReadIntColObject(obj, ti, this.CreateAtCol) == 0L) {
+            Meta.WriteIntColObject(obj, ti, this.CreateAtCol, unixSec);
+        }
+        if (this.UpdateAtCol != null && Meta.ReadIntColObject(obj, ti, this.UpdateAtCol) == 0L) {
+            Meta.WriteIntColObject(obj, ti, this.UpdateAtCol, unixSec);
+        }
+    }
+
+    public void StampUpdateObject(object obj, long unixSec) {
+        if (obj == null || this.UpdateAtCol == null) { return; }
+        TypeInfo ti = this.Type;
+        if (Meta.ReadIntColObject(obj, ti, this.UpdateAtCol) == 0L) {
+            Meta.WriteIntColObject(obj, ti, this.UpdateAtCol, unixSec);
+        }
     }
 
     // 封存后的构建调用统一经此拒绝。
