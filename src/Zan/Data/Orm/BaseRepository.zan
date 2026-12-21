@@ -72,7 +72,6 @@ public partial class BaseRepository<T> {
     public SelectQuery<T> WhereConds(List<OrmCond> cs) { return this.Select().WhereConds(cs); }
 
     public SelectQuery<T> WithDeleted() { return this.Select().WithDeleted(); }
-    public SelectQuery<T> SelectWithDeleted() { return this.Select().WithDeleted(); }
 
     public SelectQuery<T> OrderByField(string field) { return this.Select().OrderByField(field); }
     public SelectQuery<T> OrderBy(Func<T, long> expr) { return this.Select().OrderBy(expr); }
@@ -98,19 +97,16 @@ public partial class BaseRepository<T> {
     public SelectQuery<T> GroupBy(Expr<T> expr) { return this.Select().GroupBy(expr); }
 
     public UpdateQuery<T> Update() { return this.GetExecutor().Update<T>(); }
-    public UpdateQuery<T> UpdateDml() { return this.Update(); }
     public UpdateQuery<T> UpdateWhere(ExprNode expr) { return this.Update().Where(expr); }
     public UpdateQuery<T> UpdateWhere(Expr<T> expr) { return this.Update().Where(expr); }
     public UpdateQuery<T> UpdateWhere(SqlInterpolation sql) { return this.Update().Where(sql); }
 
     public DeleteQuery<T> Delete() { return this.GetExecutor().Delete<T>(); }
-    public DeleteQuery<T> DeleteDml() { return this.Delete(); }
     public DeleteQuery<T> DeleteWhere(ExprNode expr) { return this.Delete().Where(expr); }
     public DeleteQuery<T> DeleteWhere(Expr<T> expr) { return this.Delete().Where(expr); }
     public DeleteQuery<T> DeleteWhere(SqlInterpolation sql) { return this.Delete().Where(sql); }
 
     public int Insert(T entity) { BaseRepository<T>.StampCreate(entity); return this.GetExecutor().Insert<T>(entity).ExecuteAffrows(); }
-    public InsertQuery<T> InsertDml(T entity) { BaseRepository<T>.StampCreate(entity); return this.GetExecutor().Insert<T>(entity); }
     public async int InsertAsync(T entity) { BaseRepository<T>.StampCreate(entity); return await this.GetExecutor().Insert<T>(entity).ExecuteAffrowsAsync(); }
     public int InsertIdentity(T entity) { BaseRepository<T>.StampCreate(entity); return this.GetExecutor().Insert<T>(entity).ExecuteIdentity(); }
     public async int InsertIdentityAsync(T entity) { BaseRepository<T>.StampCreate(entity); return await this.GetExecutor().Insert<T>(entity).ExecuteIdentityAsync(); }
@@ -161,9 +157,7 @@ public partial class BaseRepository<T> {
     public async int UpdateAsync(T entity) { BaseRepository<T>.StampUpdate(entity); return await this.GetExecutor().Update<T>().SetSource(entity).ExecuteAffrowsAsync(); }
 
     public List<T> ToList() { return this.Select().ToList(); }
-    public List<T> SelectAll() { return this.ToList(); }
     public async List<T> ToListAsync() { return await this.Select().ToListAsync(); }
-    public async List<T> SelectAllAsync() { return await this.ToListAsync(); }
 
     public int Count() { return this.Select().Count(); }
     public async int CountAsync() { return await this.Select().CountAsync(); }
@@ -186,13 +180,6 @@ public partial class BaseRepository<T> {
     public async T ById(string id) { return await this.FindByIdAsync(id); }
     public async List<T> All() { return await this.ToListAsync(); }
 
-    public T Read(int id) { return this.FindById(id); }
-    public async T ReadAsync(int id) { return await this.FindByIdAsync(id); }
-    public T Read(long id) { return this.FindById(id); }
-    public async T ReadAsync(long id) { return await this.FindByIdAsync(id); }
-    public T Read(string id) { return this.FindById(id); }
-    public async T ReadAsync(string id) { return await this.FindByIdAsync(id); }
-
     public int DeleteById(int id) { return this.Delete().WherePk(id).ExecuteAffrows(); }
     public async int DeleteByIdAsync(int id) { return await this.Delete().WherePk(id).ExecuteAffrowsAsync(); }
     public int DeleteById(long id) { return this.Delete().WherePk(id).ExecuteAffrows(); }
@@ -203,19 +190,12 @@ public partial class BaseRepository<T> {
     public async int Delete(long id) { return await this.DeleteByIdAsync(id); }
     public async int Delete(string id) { return await this.DeleteByIdAsync(id); }
 
-    public bool ExistsById(int id) { return this.Select().WherePk(id).Any(); }
-    public async bool ExistsByIdAsync(int id) { return await this.Select().WherePk(id).AnyAsync(); }
-    public bool ExistsById(long id) { return this.Select().WherePk(id).Any(); }
-    public async bool ExistsByIdAsync(long id) { return await this.Select().WherePk(id).AnyAsync(); }
-    public bool ExistsById(string id) { return this.Select().WherePk(id).Any(); }
-    public async bool ExistsByIdAsync(string id) { return await this.Select().WherePk(id).AnyAsync(); }
-
-    public bool Exists(int id) { return this.ExistsById(id); }
-    public async bool ExistsAsync(int id) { return await this.ExistsByIdAsync(id); }
-    public bool Exists(long id) { return this.ExistsById(id); }
-    public async bool ExistsAsync(long id) { return await this.ExistsByIdAsync(id); }
-    public bool Exists(string id) { return this.ExistsById(id); }
-    public async bool ExistsAsync(string id) { return await this.ExistsByIdAsync(id); }
+    public bool Exists(int id) { return this.Select().WherePk(id).Any(); }
+    public async bool ExistsAsync(int id) { return await this.Select().WherePk(id).AnyAsync(); }
+    public bool Exists(long id) { return this.Select().WherePk(id).Any(); }
+    public async bool ExistsAsync(long id) { return await this.Select().WherePk(id).AnyAsync(); }
+    public bool Exists(string id) { return this.Select().WherePk(id).Any(); }
+    public async bool ExistsAsync(string id) { return await this.Select().WherePk(id).AnyAsync(); }
 
     public List<T> Page(int page, int pageSize) { return this.Select().Page(page, pageSize).ToList(); }
     public async List<T> PageAsync(int page, int pageSize) { return await this.Select().Page(page, pageSize).ToListAsync(); }
