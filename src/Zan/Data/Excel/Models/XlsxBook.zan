@@ -6,6 +6,8 @@ namespace Zan.Data.Excel;
 
 public class XlsxBook {
     public List<XlsxSheet> sheets;
+    // 差异样式表（<dxf>...</dxf> 片段列表），供工作表条件格式 dxfId 引用；为空时零开销走静态预压缩缓存。
+    public List<string> dxfXml;
 
     // 静态 OPC 部件字节及预压缩缓存（只读共享，免每次保存重复构造、CRC 与 Deflate）。
     private static object staticPartsLock = new object();
@@ -87,6 +89,73 @@ public class XlsxBook {
     // 构造；统一经 <see cref="New"/>/<see cref="FromText"/> 创建。
     public XlsxBook() {
         this.sheets = new List<XlsxSheet>();
+        this.dxfXml = new List<string>();
+    }
+
+    // 注册去重一条原生 <dxf>...</dxf> XML 并返回 0 基 dxfId（空串返回 -1）。
+    public int AddDxfXml(string rawDxfXml) {
+        if (rawDxfXml == null || rawDxfXml.Length == 0) { return 0 - 1; }
+        if (this.dxfXml == null) { this.dxfXml = new List<string>(); }
+        for (int i = 0; i < this.dxfXml.Count; i = i + 1) {
+            if (this.dxfXml[i] == rawDxfXml) { return i; }
+        }
+        int id = this.dxfXml.Count;
+        this.dxfXml.Add(rawDxfXml);
+        return id;
+    }
+
+    // 按 8 位十六进制 ARGB（如 "FF9C0006" / "FFFFC7CE"）去重注册差异样式并返回 dxfId。
+    public int InternDxf(string fontArgbHex, string fillArgbHex) {
+        return this.InternDxfStyled(fontArgbHex, fillArgbHex, false, false, false, 0, "");
+    }
+
+    // 注册带字体装饰（粗体/斜体/删除线）与边框（borderMode: 0=无, 1=左侧强调条, 2=全外框）的差异样式并返回 dxfId。
+    public int InternDxfStyled(string fontArgbHex, string fillArgbHex,
+                               bool bold, bool italic, bool strikeout,
+                               int borderMode, string borderArgbHex) {
+        bool hasFontColor = fontArgbHex != null && fontArgbHex.Length > 0;
+        bool hasFont = hasFontColor || bold || italic || strikeout;
+        bool hasFill = fillArgbHex != null && fillArgbHex.Length > 0;
+        bool hasBorder = borderMode == 1 || borderMode == 2;
+        if (!hasFont && !hasFill && !hasBorder) { return 0 - 1; }
+        StringBuilder sb = new StringBuilder();
+        sb.Append("<dxf>");
+        if (hasFont) {
+            sb.Append("<font>");
+            if (bold) { sb.Append("<b/>"); }
+            if (italic) { sb.Append("<i/>"); }
+            if (strikeout) { sb.Append("<strike/>"); }
+            if (hasFontColor) {
+                sb.Append("<color rgb=\"");
+                sb.Append(Xlsx.EscAttr(fontArgbHex));
+                sb.Append("\"/>");
+            }
+            sb.Append("</font>");
+        }
+        if (hasFill) {
+            string fl = Xlsx.EscAttr(fillArgbHex);
+            sb.Append("<fill><patternFill patternType=\"solid\"><fgColor rgb=\"");
+            sb.Append(fl);
+            sb.Append("\"/><bgColor rgb=\"");
+            sb.Append(fl);
+            sb.Append("\"/></patternFill></fill>");
+        }
+        if (hasBorder) {
+            string bc = (borderArgbHex != null && borderArgbHex.Length > 0)
+                ? Xlsx.EscAttr(borderArgbHex) : "FF2E6ADB";
+            if (borderMode == 1) {
+                sb.Append("<border><left style=\"medium\"><color rgb=\"");
+                sb.Append(bc);
+                sb.Append("\"/></left></border>");
+            } else {
+                sb.Append("<border><left style=\"thin\"><color rgb=\""); sb.Append(bc); sb.Append("\"/></left>");
+                sb.Append("<right style=\"thin\"><color rgb=\""); sb.Append(bc); sb.Append("\"/></right>");
+                sb.Append("<top style=\"thin\"><color rgb=\""); sb.Append(bc); sb.Append("\"/></top>");
+                sb.Append("<bottom style=\"thin\"><color rgb=\""); sb.Append(bc); sb.Append("\"/></bottom></border>");
+            }
+        }
+        sb.Append("</dxf>");
+        return this.AddDxfXml(sb.ToString());
     }
 
     // 新建空工作簿。
@@ -241,8 +310,12 @@ public class XlsxBook {
             entries.Add(XlsxBook.Part("xl/_rels/workbook.xml.rels",
                 XlsxBook.WorkbookRels(sc)));
         }
-        entries.Add(XlsxBook.PartCachedZ6("xl/styles.xml",
-            XlsxBook.cachedStylesXml, XlsxBook.cachedStylesXmlZ6, XlsxBook.cachedStylesXmlCrc));
+        if (this.dxfXml != null && this.dxfXml.Count > 0) {
+            entries.Add(XlsxBook.Part("xl/styles.xml", XlsxBook.StylesXmlWithDxfs(this.dxfXml)));
+        } else {
+            entries.Add(XlsxBook.PartCachedZ6("xl/styles.xml",
+                XlsxBook.cachedStylesXml, XlsxBook.cachedStylesXmlZ6, XlsxBook.cachedStylesXmlCrc));
+        }
         for (int i = 0; i < sc; i = i + 1) {
             string part = "xl/worksheets/sheet" + Convert.ToString(i + 1) + ".xml";
             entries.Add(XlsxBook.PartBytes(part, XlsxBook.SheetXmlBytes(sheets[i])));
@@ -313,7 +386,11 @@ public class XlsxBook {
             zw.AddEntry("xl/workbook.xml", XlsxBook.WorkbookXml(parts).ToBytes(), 6);
             zw.AddEntry("xl/_rels/workbook.xml.rels",
                 XlsxBook.WorkbookRels(parts.Count).ToBytes(), 6);
-            zw.AddEntry("xl/styles.xml", XlsxBook.cachedStylesXml, 6);
+            if (this.dxfXml != null && this.dxfXml.Count > 0) {
+                zw.AddEntry("xl/styles.xml", XlsxBook.StylesXmlWithDxfs(this.dxfXml).ToBytes(), 6);
+            } else {
+                zw.AddEntry("xl/styles.xml", XlsxBook.cachedStylesXml, 6);
+            }
             zw.Close();
             return true;
         } catch (Exception ex) {
@@ -632,6 +709,20 @@ public class XlsxBook {
             }
             tailSb.Append("</mergeCells>");
         }
+        if (rowStart == 0 && s.conditionalFormattingXml != null && s.conditionalFormattingXml.Count > 0) {
+            for (int ci = 0; ci < s.conditionalFormattingXml.Count; ci = ci + 1) {
+                string cfXml = s.conditionalFormattingXml[ci];
+                if (cfXml != null && cfXml.Length > 0) { tailSb.Append(cfXml); }
+            }
+        }
+        if (rowStart == 0 && s.extLstXml != null && s.extLstXml.Count > 0) {
+            tailSb.Append("<extLst>");
+            for (int ei = 0; ei < s.extLstXml.Count; ei = ei + 1) {
+                string exXml = s.extLstXml[ei];
+                if (exXml != null && exXml.Length > 0) { tailSb.Append(exXml); }
+            }
+            tailSb.Append("</extLst>");
+        }
         tailSb.Append("</worksheet>");
         byte[] tail = tailSb.ToString().ToBytes();
         zw.WriteData(tail, tail.Length);
@@ -760,6 +851,33 @@ public class XlsxBook {
             + "</cellXfs>"
             + "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>"
             + "</styleSheet>";
+    }
+
+    private static string StylesXmlWithDxfs(List<string> dxfs) {
+        if (dxfs == null || dxfs.Count == 0) { return XlsxBook.StylesXml(); }
+        StringBuilder sb = new StringBuilder();
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
+        sb.Append("<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">");
+        sb.Append("<numFmts count=\"1\"><numFmt numFmtId=\"164\" formatCode=\"yyyy\\-mm\\-dd\"/></numFmts>");
+        sb.Append("<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>");
+        sb.Append("<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>");
+        sb.Append("<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>");
+        sb.Append("<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>");
+        sb.Append("<cellXfs count=\"4\">");
+        sb.Append("<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>");
+        sb.Append("<xf numFmtId=\"164\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>");
+        sb.Append("<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>");
+        sb.Append("<xf numFmtId=\"164\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\"/>");
+        sb.Append("</cellXfs>");
+        sb.Append("<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>");
+        sb.Append("<dxfs count=\"");
+        sb.Append(Convert.ToString(dxfs.Count));
+        sb.Append("\">");
+        for (int i = 0; i < dxfs.Count; i = i + 1) {
+            if (dxfs[i] != null) { sb.Append(dxfs[i]); }
+        }
+        sb.Append("</dxfs></styleSheet>");
+        return sb.ToString();
     }
 
     // 单张工作表的完整 worksheet UTF-8 字节（单遍融合列宽采集与 XML 直写，消除二次单元格遍历）。
@@ -1027,6 +1145,44 @@ public class XlsxBook {
             }
             NativeMemory.Copy(bp + (nint)pos, (nint)"</mergeCells>", 13);
             pos = pos + 13;
+        }
+        if (s != null && s.conditionalFormattingXml != null && s.conditionalFormattingXml.Count > 0) {
+            for (int ci = 0; ci < s.conditionalFormattingXml.Count; ci = ci + 1) {
+                string cfXml = s.conditionalFormattingXml[ci];
+                if (cfXml == null || cfXml.Length == 0) { continue; }
+                byte[] cfBytes = cfXml.ToBytes();
+                int cfLen = cfBytes.Length;
+                if ((long)pos + (long)cfLen + 32L > (long)cap) {
+                    buf = XlsxBook.GrowBuf(buf, pos, (long)cfLen + 32L, 512L);
+                    bp = (nint)buf;
+                    cap = buf.Length;
+                }
+                NativeMemory.Copy(bp + (nint)pos, (nint)cfBytes, cfLen);
+                pos = pos + cfLen;
+            }
+        }
+        if (s != null && s.extLstXml != null && s.extLstXml.Count > 0) {
+            StringBuilder extSb = new StringBuilder();
+            extSb.Append("<extLst>");
+            for (int ei = 0; ei < s.extLstXml.Count; ei = ei + 1) {
+                string exXml = s.extLstXml[ei];
+                if (exXml != null && exXml.Length > 0) { extSb.Append(exXml); }
+            }
+            extSb.Append("</extLst>");
+            byte[] extBytes = extSb.ToString().ToBytes();
+            int extLen = extBytes.Length;
+            if ((long)pos + (long)extLen + 32L > (long)cap) {
+                buf = XlsxBook.GrowBuf(buf, pos, (long)extLen + 32L, 512L);
+                bp = (nint)buf;
+                cap = buf.Length;
+            }
+            NativeMemory.Copy(bp + (nint)pos, (nint)extBytes, extLen);
+            pos = pos + extLen;
+        }
+        if ((long)pos + 16L > (long)cap) {
+            buf = XlsxBook.GrowBuf(buf, pos, 16L, 64L);
+            bp = (nint)buf;
+            cap = buf.Length;
         }
         NativeMemory.Copy(bp + (nint)pos, (nint)"</worksheet>", 12);
         pos = pos + 12;

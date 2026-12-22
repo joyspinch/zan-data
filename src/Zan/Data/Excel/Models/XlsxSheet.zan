@@ -15,6 +15,10 @@ public class XlsxSheet {
     public bool autoWidth;
     // 单元格合并区域列表，例如 "A1:C1", "B2:B5"
     public List<string> mergeCells;
+    // 原生 OpenXML <conditionalFormatting sqref="...">...</conditionalFormatting> 片段列表。
+    public List<string> conditionalFormattingXml;
+    // 原生 OpenXML <extLst> 内部 <ext ...>...</ext> 片段列表（如 Excel 2010+ x14:dataBar 扩展）。
+    public List<string> extLstXml;
     public List<List<XlsxCell>> rows;
     public int maxCols;
 
@@ -27,6 +31,8 @@ public class XlsxSheet {
         this.freezeRows = 1;
         this.autoWidth = true;
         this.mergeCells = new List<string>();
+        this.conditionalFormattingXml = new List<string>();
+        this.extLstXml = new List<string>();
         this.rows = new List<List<XlsxCell>>();
         this.maxCols = 0;
     }
@@ -35,6 +41,20 @@ public class XlsxSheet {
     public void AddMerge(string rangeRef) {
         if (rangeRef != null && rangeRef.Length > 0) {
             this.mergeCells.Add(rangeRef);
+        }
+    }
+
+    // 添加原生 OpenXML <conditionalFormatting> 元素片段（按 ECMA-376 顺序写于 mergeCells 之后）。
+    public void AddConditionalFormattingXml(string xml) {
+        if (xml != null && xml.Length > 0) {
+            this.conditionalFormattingXml.Add(xml);
+        }
+    }
+
+    // 添加原生 OpenXML <extLst> 扩展项（写于 worksheet 末尾 </worksheet> 之前）。
+    public void AddExtXml(string xml) {
+        if (xml != null && xml.Length > 0) {
+            this.extLstXml.Add(xml);
         }
     }
 
