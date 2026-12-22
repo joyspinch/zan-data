@@ -28,15 +28,13 @@ public class PgConnector : IDbConnector {
 
     // 基于标准 conninfo 连接字符串的连接池。
     public static DbPool Pool(string conninfo, int maxSize) {
-        return new PgDbPool(conninfo, maxSize);
+        return new DbPool(new PgConnector(conninfo), maxSize);
     }
 
     // 基于 host/port/database/user/password 的连接池。
     public static DbPool Pool(string host, int port, string database, string user,
             string password, int maxSize) {
-        return new PgDbPool(
-            PgConnector.BuildConninfo(host, port, database, user, password),
-            maxSize);
+        return new DbPool(new PgConnector(PgConnector.BuildConninfo(host, port, database, user, password)), maxSize);
     }
 
     // conninfo 值转义：值为空或含空白、单引号、反斜杠时按 libpq 规则

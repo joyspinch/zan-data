@@ -277,9 +277,6 @@ public partial class ZanDbServer {
         }
     }
 
-    private bool IsAccepting() {
-        lock (this.lifecycleGate) { return this.accepting; }
-    }
 
     public async void StopAsync() {
         this.RequestStop();

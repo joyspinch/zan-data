@@ -508,23 +508,6 @@ public partial class ZanDatabase : IDisposable {
         }
     }
 
-    private void SyncTargetFiles(string target, BackupPersistence persistence) {
-        persistence.SyncFile(target);
-        persistence.SyncFile(target + ".m0");
-        persistence.SyncFile(target + ".m1");
-        for (int i = 0; i < this.vectorTables.Count; i = i + 1) {
-            string prefix = target + "." + this.vectorTables[i].name;
-            if (File.Exists(prefix + ".zvec")) { persistence.SyncFile(prefix + ".zvec"); }
-            if (File.Exists(prefix + ".zhnsw")) { persistence.SyncFile(prefix + ".zhnsw"); }
-        }
-        for (int i = 0; i < this.recordTables.Count; i = i + 1) {
-            string prefix = target + "." + this.recordTables[i].name;
-            persistence.SyncFile(prefix + ".ztab");
-            persistence.SyncFile(prefix + ".zblob");
-            if (File.Exists(prefix + ".zidx")) { persistence.SyncFile(prefix + ".zidx"); }
-            persistence.SyncFile(prefix + ".zwal");
-        }
-    }
 
     public void CleanTargetVectorFiles(string target) {
         for (int i = 0; i < this.vectorTables.Count; i = i + 1) {

@@ -84,13 +84,30 @@ public class DbPool : IDisposable {
         this.ResetAndReturn(c);
     }
 
-    // 异步驱动可延迟到回滚完成后再调用基类，期间仍占用槽位。
+    private async bool AsyncResetAndReturn(IDbConnection c) {
+        bool ok = false;
+        try {
+            ok = !this.core.IsClosed() && c.IsConnected() && await ((IPoolSessionReset)c).ResetForPoolAsync();
+        } catch {
+            ok = false;
+        }
+        if (!ok || !c.IsConnected()) { this.DiscardReturn(c); return true; }
+        if (!this.core.ReturnReserved(c)) { c.Close(); }
+        return true;
+    }
+
+    // 统一同步/异步会话回滚复位后再入池，期间仍占用槽位。
     protected virtual void ResetAndReturn(IDbConnection c) {
         bool reusable = false;
         try {
             reusable = !this.core.IsClosed() && c.IsConnected();
             if (reusable && c is IPoolSessionReset) {
-                reusable = ((IPoolSessionReset)c).ResetForPool();
+                IPoolSessionReset rst = (IPoolSessionReset)c;
+                if (rst.NeedsAsyncPoolReset()) {
+                    this.core.TrackCleanup(Task.Spawn(this.AsyncResetAndReturn(c)));
+                    return;
+                }
+                reusable = rst.ResetForPool();
             }
         } catch {
             try { this.DiscardReturn(c); } catch { /* best-effort: preserve original error over resource close/dispose failure */ }

@@ -6,410 +6,114 @@ namespace Zan.Data.Orm;
 
 // 编译期零裸字符串字段选择器条件链（由 zanc MirLowerer.Orm 在编译期降级为 *Field 调用，零闭包分配、零表达式树捕获限制）。
 public partial class SelectQuery<T> {
-    public SelectQuery<T> WhereEqField(string field, int val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereEq(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEq(Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqIfField(bool cond, string field, int val) {
-        if (cond) { this.WhereEqField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEqIf(bool cond, Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqField(string field, long val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereEq(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEq(Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqIfField(bool cond, string field, long val) {
-        if (cond) { this.WhereEqField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEqIf(bool cond, Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqField(string field, double val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereEq(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEq(Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqIfField(bool cond, string field, double val) {
-        if (cond) { this.WhereEqField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEqIf(bool cond, Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqField(string field, string val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereEq(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEq(Func<T, string> expr, string val) {
-        throw new NotSupportedException("SelectQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqIfField(bool cond, string field, string val) {
-        if (cond) { this.WhereEqField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEqIf(bool cond, Func<T, string> expr, string val) {
-        throw new NotSupportedException("SelectQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqField(string field, bool val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereEq(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEq(Func<T, bool> expr, bool val) {
-        throw new NotSupportedException("SelectQuery.WhereEq requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereEqIfField(bool cond, string field, bool val) {
-        if (cond) { this.WhereEqField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereEqIf(bool cond, Func<T, bool> expr, bool val) {
-        throw new NotSupportedException("SelectQuery.WhereEqIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeField(string field, int val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereNe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNe(Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeIfField(bool cond, string field, int val) {
-        if (cond) { this.WhereNeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNeIf(bool cond, Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeField(string field, long val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereNe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNe(Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeIfField(bool cond, string field, long val) {
-        if (cond) { this.WhereNeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNeIf(bool cond, Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeField(string field, double val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereNe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNe(Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeIfField(bool cond, string field, double val) {
-        if (cond) { this.WhereNeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNeIf(bool cond, Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeField(string field, string val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereNe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNe(Func<T, string> expr, string val) {
-        throw new NotSupportedException("SelectQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeIfField(bool cond, string field, string val) {
-        if (cond) { this.WhereNeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNeIf(bool cond, Func<T, string> expr, string val) {
-        throw new NotSupportedException("SelectQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeField(string field, bool val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereNe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNe(Func<T, bool> expr, bool val) {
-        throw new NotSupportedException("SelectQuery.WhereNe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereNeIfField(bool cond, string field, bool val) {
-        if (cond) { this.WhereNeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereNeIf(bool cond, Func<T, bool> expr, bool val) {
-        throw new NotSupportedException("SelectQuery.WhereNeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGtField(string field, int val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereGt(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGt(Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereGt requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGtIfField(bool cond, string field, int val) {
-        if (cond) { this.WhereGtField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGtIf(bool cond, Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereGtIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGtField(string field, long val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereGt(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGt(Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereGt requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGtIfField(bool cond, string field, long val) {
-        if (cond) { this.WhereGtField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGtIf(bool cond, Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereGtIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGtField(string field, double val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereGt(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGt(Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereGt requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGtIfField(bool cond, string field, double val) {
-        if (cond) { this.WhereGtField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGtIf(bool cond, Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereGtIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGeField(string field, int val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereGe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGe(Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereGe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGeIfField(bool cond, string field, int val) {
-        if (cond) { this.WhereGeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGeIf(bool cond, Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereGeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGeField(string field, long val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereGe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGe(Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereGe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGeIfField(bool cond, string field, long val) {
-        if (cond) { this.WhereGeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGeIf(bool cond, Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereGeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGeField(string field, double val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereGe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGe(Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereGe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereGeIfField(bool cond, string field, double val) {
-        if (cond) { this.WhereGeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereGeIf(bool cond, Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereGeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLtField(string field, int val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereLt(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLt(Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereLt requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLtIfField(bool cond, string field, int val) {
-        if (cond) { this.WhereLtField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLtIf(bool cond, Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereLtIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLtField(string field, long val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereLt(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLt(Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereLt requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLtIfField(bool cond, string field, long val) {
-        if (cond) { this.WhereLtField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLtIf(bool cond, Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereLtIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLtField(string field, double val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereLt(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLt(Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereLt requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLtIfField(bool cond, string field, double val) {
-        if (cond) { this.WhereLtField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLtIf(bool cond, Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereLtIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLeField(string field, int val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereLe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLe(Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereLe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLeIfField(bool cond, string field, int val) {
-        if (cond) { this.WhereLeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLeIf(bool cond, Func<T, int> expr, int val) {
-        throw new NotSupportedException("SelectQuery.WhereLeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLeField(string field, long val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereLe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLe(Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereLe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLeIfField(bool cond, string field, long val) {
-        if (cond) { this.WhereLeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLeIf(bool cond, Func<T, long> expr, long val) {
-        throw new NotSupportedException("SelectQuery.WhereLeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLeField(string field, double val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereLe(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLe(Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereLe requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLeIfField(bool cond, string field, double val) {
-        if (cond) { this.WhereLeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLeIf(bool cond, Func<T, double> expr, double val) {
-        throw new NotSupportedException("SelectQuery.WhereLeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereInField(string field, List<int> vals) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereIn(col, vals); }
-        return this;
-    }
-    public SelectQuery<T> WhereIn(Func<T, int> expr, List<int> vals) {
-        throw new NotSupportedException("SelectQuery.WhereIn requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereInIfField(bool cond, string field, List<int> vals) {
-        if (cond) { this.WhereInField(field, vals); }
-        return this;
-    }
-    public SelectQuery<T> WhereInIf(bool cond, Func<T, int> expr, List<int> vals) {
-        throw new NotSupportedException("SelectQuery.WhereInIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereInField(string field, List<long> vals) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereIn(col, vals); }
-        return this;
-    }
-    public SelectQuery<T> WhereIn(Func<T, long> expr, List<long> vals) {
-        throw new NotSupportedException("SelectQuery.WhereIn requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereInIfField(bool cond, string field, List<long> vals) {
-        if (cond) { this.WhereInField(field, vals); }
-        return this;
-    }
-    public SelectQuery<T> WhereInIf(bool cond, Func<T, long> expr, List<long> vals) {
-        throw new NotSupportedException("SelectQuery.WhereInIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereInField(string field, List<string> vals) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereIn(col, vals); }
-        return this;
-    }
-    public SelectQuery<T> WhereIn(Func<T, string> expr, List<string> vals) {
-        throw new NotSupportedException("SelectQuery.WhereIn requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereInIfField(bool cond, string field, List<string> vals) {
-        if (cond) { this.WhereInField(field, vals); }
-        return this;
-    }
-    public SelectQuery<T> WhereInIf(bool cond, Func<T, string> expr, List<string> vals) {
-        throw new NotSupportedException("SelectQuery.WhereInIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLikeField(string field, string val) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereLike(col, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLike(Func<T, string> expr, string val) {
-        throw new NotSupportedException("SelectQuery.WhereLike requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereLikeIfField(bool cond, string field, string val) {
-        if (cond) { this.WhereLikeField(field, val); }
-        return this;
-    }
-    public SelectQuery<T> WhereLikeIf(bool cond, Func<T, string> expr, string val) {
-        throw new NotSupportedException("SelectQuery.WhereLikeIf requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereIsNullField(string field) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereIsNull(col); }
-        return this;
-    }
-    public SelectQuery<T> WhereIsNull(Func<T, string> expr) {
-        throw new NotSupportedException("SelectQuery.WhereIsNull requires a direct field selector lambda (x => x.Field)");
-    }
-    public SelectQuery<T> WhereIsNotNullField(string field) {
-        string col = this.ResolveColName(field);
-        if (col.Length > 0) { this.inner.WhereIsNotNull(col); }
-        return this;
-    }
-    public SelectQuery<T> WhereIsNotNull(Func<T, string> expr) {
-        throw new NotSupportedException("SelectQuery.WhereIsNotNull requires a direct field selector lambda (x => x.Field)");
-    }
+    private static SelectQuery<T> NeedSel(string op) { throw new NotSupportedException("SelectQuery." + op + " requires a direct field selector lambda (x => x.Field)"); }
+
+    public SelectQuery<T> WhereEqField(string field, int val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereEq(col, val); } return this; }
+    public SelectQuery<T> WhereEq(Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereEq"); }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, int val) { if (cond) { this.WhereEqField(field, val); } return this; }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereEqIf"); }
+    public SelectQuery<T> WhereEqField(string field, long val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereEq(col, val); } return this; }
+    public SelectQuery<T> WhereEq(Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereEq"); }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, long val) { if (cond) { this.WhereEqField(field, val); } return this; }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereEqIf"); }
+    public SelectQuery<T> WhereEqField(string field, double val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereEq(col, val); } return this; }
+    public SelectQuery<T> WhereEq(Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereEq"); }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, double val) { if (cond) { this.WhereEqField(field, val); } return this; }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereEqIf"); }
+    public SelectQuery<T> WhereEqField(string field, string val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereEq(col, val); } return this; }
+    public SelectQuery<T> WhereEq(Func<T, string> expr, string val) { return SelectQuery<T>.NeedSel("WhereEq"); }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, string val) { if (cond) { this.WhereEqField(field, val); } return this; }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, string> expr, string val) { return SelectQuery<T>.NeedSel("WhereEqIf"); }
+    public SelectQuery<T> WhereEqField(string field, bool val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereEq(col, val); } return this; }
+    public SelectQuery<T> WhereEq(Func<T, bool> expr, bool val) { return SelectQuery<T>.NeedSel("WhereEq"); }
+    public SelectQuery<T> WhereEqIfField(bool cond, string field, bool val) { if (cond) { this.WhereEqField(field, val); } return this; }
+    public SelectQuery<T> WhereEqIf(bool cond, Func<T, bool> expr, bool val) { return SelectQuery<T>.NeedSel("WhereEqIf"); }
+    public SelectQuery<T> WhereNeField(string field, int val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereNe(col, val); } return this; }
+    public SelectQuery<T> WhereNe(Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereNe"); }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, int val) { if (cond) { this.WhereNeField(field, val); } return this; }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereNeIf"); }
+    public SelectQuery<T> WhereNeField(string field, long val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereNe(col, val); } return this; }
+    public SelectQuery<T> WhereNe(Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereNe"); }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, long val) { if (cond) { this.WhereNeField(field, val); } return this; }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereNeIf"); }
+    public SelectQuery<T> WhereNeField(string field, double val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereNe(col, val); } return this; }
+    public SelectQuery<T> WhereNe(Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereNe"); }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, double val) { if (cond) { this.WhereNeField(field, val); } return this; }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereNeIf"); }
+    public SelectQuery<T> WhereNeField(string field, string val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereNe(col, val); } return this; }
+    public SelectQuery<T> WhereNe(Func<T, string> expr, string val) { return SelectQuery<T>.NeedSel("WhereNe"); }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, string val) { if (cond) { this.WhereNeField(field, val); } return this; }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, string> expr, string val) { return SelectQuery<T>.NeedSel("WhereNeIf"); }
+    public SelectQuery<T> WhereNeField(string field, bool val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereNe(col, val); } return this; }
+    public SelectQuery<T> WhereNe(Func<T, bool> expr, bool val) { return SelectQuery<T>.NeedSel("WhereNe"); }
+    public SelectQuery<T> WhereNeIfField(bool cond, string field, bool val) { if (cond) { this.WhereNeField(field, val); } return this; }
+    public SelectQuery<T> WhereNeIf(bool cond, Func<T, bool> expr, bool val) { return SelectQuery<T>.NeedSel("WhereNeIf"); }
+    public SelectQuery<T> WhereGtField(string field, int val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereGt(col, val); } return this; }
+    public SelectQuery<T> WhereGt(Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereGt"); }
+    public SelectQuery<T> WhereGtIfField(bool cond, string field, int val) { if (cond) { this.WhereGtField(field, val); } return this; }
+    public SelectQuery<T> WhereGtIf(bool cond, Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereGtIf"); }
+    public SelectQuery<T> WhereGtField(string field, long val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereGt(col, val); } return this; }
+    public SelectQuery<T> WhereGt(Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereGt"); }
+    public SelectQuery<T> WhereGtIfField(bool cond, string field, long val) { if (cond) { this.WhereGtField(field, val); } return this; }
+    public SelectQuery<T> WhereGtIf(bool cond, Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereGtIf"); }
+    public SelectQuery<T> WhereGtField(string field, double val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereGt(col, val); } return this; }
+    public SelectQuery<T> WhereGt(Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereGt"); }
+    public SelectQuery<T> WhereGtIfField(bool cond, string field, double val) { if (cond) { this.WhereGtField(field, val); } return this; }
+    public SelectQuery<T> WhereGtIf(bool cond, Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereGtIf"); }
+    public SelectQuery<T> WhereGeField(string field, int val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereGe(col, val); } return this; }
+    public SelectQuery<T> WhereGe(Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereGe"); }
+    public SelectQuery<T> WhereGeIfField(bool cond, string field, int val) { if (cond) { this.WhereGeField(field, val); } return this; }
+    public SelectQuery<T> WhereGeIf(bool cond, Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereGeIf"); }
+    public SelectQuery<T> WhereGeField(string field, long val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereGe(col, val); } return this; }
+    public SelectQuery<T> WhereGe(Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereGe"); }
+    public SelectQuery<T> WhereGeIfField(bool cond, string field, long val) { if (cond) { this.WhereGeField(field, val); } return this; }
+    public SelectQuery<T> WhereGeIf(bool cond, Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereGeIf"); }
+    public SelectQuery<T> WhereGeField(string field, double val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereGe(col, val); } return this; }
+    public SelectQuery<T> WhereGe(Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereGe"); }
+    public SelectQuery<T> WhereGeIfField(bool cond, string field, double val) { if (cond) { this.WhereGeField(field, val); } return this; }
+    public SelectQuery<T> WhereGeIf(bool cond, Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereGeIf"); }
+    public SelectQuery<T> WhereLtField(string field, int val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereLt(col, val); } return this; }
+    public SelectQuery<T> WhereLt(Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereLt"); }
+    public SelectQuery<T> WhereLtIfField(bool cond, string field, int val) { if (cond) { this.WhereLtField(field, val); } return this; }
+    public SelectQuery<T> WhereLtIf(bool cond, Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereLtIf"); }
+    public SelectQuery<T> WhereLtField(string field, long val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereLt(col, val); } return this; }
+    public SelectQuery<T> WhereLt(Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereLt"); }
+    public SelectQuery<T> WhereLtIfField(bool cond, string field, long val) { if (cond) { this.WhereLtField(field, val); } return this; }
+    public SelectQuery<T> WhereLtIf(bool cond, Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereLtIf"); }
+    public SelectQuery<T> WhereLtField(string field, double val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereLt(col, val); } return this; }
+    public SelectQuery<T> WhereLt(Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereLt"); }
+    public SelectQuery<T> WhereLtIfField(bool cond, string field, double val) { if (cond) { this.WhereLtField(field, val); } return this; }
+    public SelectQuery<T> WhereLtIf(bool cond, Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereLtIf"); }
+    public SelectQuery<T> WhereLeField(string field, int val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereLe(col, val); } return this; }
+    public SelectQuery<T> WhereLe(Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereLe"); }
+    public SelectQuery<T> WhereLeIfField(bool cond, string field, int val) { if (cond) { this.WhereLeField(field, val); } return this; }
+    public SelectQuery<T> WhereLeIf(bool cond, Func<T, int> expr, int val) { return SelectQuery<T>.NeedSel("WhereLeIf"); }
+    public SelectQuery<T> WhereLeField(string field, long val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereLe(col, val); } return this; }
+    public SelectQuery<T> WhereLe(Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereLe"); }
+    public SelectQuery<T> WhereLeIfField(bool cond, string field, long val) { if (cond) { this.WhereLeField(field, val); } return this; }
+    public SelectQuery<T> WhereLeIf(bool cond, Func<T, long> expr, long val) { return SelectQuery<T>.NeedSel("WhereLeIf"); }
+    public SelectQuery<T> WhereLeField(string field, double val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereLe(col, val); } return this; }
+    public SelectQuery<T> WhereLe(Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereLe"); }
+    public SelectQuery<T> WhereLeIfField(bool cond, string field, double val) { if (cond) { this.WhereLeField(field, val); } return this; }
+    public SelectQuery<T> WhereLeIf(bool cond, Func<T, double> expr, double val) { return SelectQuery<T>.NeedSel("WhereLeIf"); }
+    public SelectQuery<T> WhereInField(string field, List<int> vals) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereIn(col, vals); } return this; }
+    public SelectQuery<T> WhereIn(Func<T, int> expr, List<int> vals) { return SelectQuery<T>.NeedSel("WhereIn"); }
+    public SelectQuery<T> WhereInIfField(bool cond, string field, List<int> vals) { if (cond) { this.WhereInField(field, vals); } return this; }
+    public SelectQuery<T> WhereInIf(bool cond, Func<T, int> expr, List<int> vals) { return SelectQuery<T>.NeedSel("WhereInIf"); }
+    public SelectQuery<T> WhereInField(string field, List<long> vals) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereIn(col, vals); } return this; }
+    public SelectQuery<T> WhereIn(Func<T, long> expr, List<long> vals) { return SelectQuery<T>.NeedSel("WhereIn"); }
+    public SelectQuery<T> WhereInIfField(bool cond, string field, List<long> vals) { if (cond) { this.WhereInField(field, vals); } return this; }
+    public SelectQuery<T> WhereInIf(bool cond, Func<T, long> expr, List<long> vals) { return SelectQuery<T>.NeedSel("WhereInIf"); }
+    public SelectQuery<T> WhereInField(string field, List<string> vals) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereIn(col, vals); } return this; }
+    public SelectQuery<T> WhereIn(Func<T, string> expr, List<string> vals) { return SelectQuery<T>.NeedSel("WhereIn"); }
+    public SelectQuery<T> WhereInIfField(bool cond, string field, List<string> vals) { if (cond) { this.WhereInField(field, vals); } return this; }
+    public SelectQuery<T> WhereInIf(bool cond, Func<T, string> expr, List<string> vals) { return SelectQuery<T>.NeedSel("WhereInIf"); }
+    public SelectQuery<T> WhereLikeField(string field, string val) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereLike(col, val); } return this; }
+    public SelectQuery<T> WhereLike(Func<T, string> expr, string val) { return SelectQuery<T>.NeedSel("WhereLike"); }
+    public SelectQuery<T> WhereLikeIfField(bool cond, string field, string val) { if (cond) { this.WhereLikeField(field, val); } return this; }
+    public SelectQuery<T> WhereLikeIf(bool cond, Func<T, string> expr, string val) { return SelectQuery<T>.NeedSel("WhereLikeIf"); }
+    public SelectQuery<T> WhereIsNullField(string field) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereIsNull(col); } return this; }
+    public SelectQuery<T> WhereIsNull(Func<T, string> expr) { return SelectQuery<T>.NeedSel("WhereIsNull"); }
+    public SelectQuery<T> WhereIsNotNullField(string field) { string col = this.ResolveColName(field); if (col.Length > 0) { this.inner.WhereIsNotNull(col); } return this; }
+    public SelectQuery<T> WhereIsNotNull(Func<T, string> expr) { return SelectQuery<T>.NeedSel("WhereIsNotNull"); }
 }

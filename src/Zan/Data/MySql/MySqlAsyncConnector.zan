@@ -27,7 +27,7 @@ public class MySqlAsyncConnector : IDbConnector {
     // 基于 host/port/database/user/password 的非阻塞连接池（MySqlDbPool 会在归还前清理未收尾事务）。
     public static DbPool Pool(string host, int port, string database, string user,
             string password, int maxSize, bool useTls = true) {
-        return new MySqlDbPool(
+        return new DbPool(
             new MySqlAsyncConnector(host, port, database, user, password, useTls),
             maxSize);
     }

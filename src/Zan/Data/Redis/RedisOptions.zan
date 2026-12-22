@@ -45,14 +45,6 @@ public class RedisOptions {
         return true;
     }
 
-    private static bool EqualsExactRange(string s, int start, int stop, string lit) {
-        int len = stop - start;
-        if (len != lit.Length) { return false; }
-        for (int i = 0; i < len; i = i + 1) {
-            if ((s[start + i] & 255) != (lit[i] & 255)) { return false; }
-        }
-        return true;
-    }
 
     // 切片直读整数（零子串分配；含非十进制字符时回退 Convert.ToInt 保持 100% 语义一致）。
     private static int ParseIntSlice(string s, int start, int stop) {

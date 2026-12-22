@@ -30,7 +30,7 @@ public class SqlServerConnector : IDbConnector {
     // 基于 host/port/database/user/password 的非阻塞连接池（SqlServerDbPool 会在归还前清理未收尾事务）。
     public static DbPool Pool(string host, int port, string database, string user,
             string password, int maxSize) {
-        return new SqlServerDbPool(
+        return new DbPool(
             new SqlServerConnector(host, port, database, user, password, false),
             maxSize);
     }
@@ -38,7 +38,7 @@ public class SqlServerConnector : IDbConnector {
     // TLS 加密连接池版本。
     public static DbPool SecurePool(string host, int port, string database, string user,
             string password, int maxSize) {
-        return new SqlServerDbPool(
+        return new DbPool(
             new SqlServerConnector(host, port, database, user, password, true),
             maxSize);
     }

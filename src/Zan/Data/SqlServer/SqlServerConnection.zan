@@ -9,7 +9,15 @@ namespace Zan.Data.SqlServer;
 
 // 协程化的纯 Zan TDS 7.4 客户端（支持明文 OpenAsync 与全链路 TLS OpenSecureAsync）。
 // 用法：SqlServerConnection db = await SqlServerConnection.OpenAsync("127.0.0.1", 1433, "master", "sa", "secret");
-public class SqlServerConnection : IDbConnection {
+public class SqlServerConnection : IDbConnection, IPoolSessionReset {
+    public bool NeedsAsyncPoolReset() { return this.inTxn; }
+    public async bool ResetForPoolAsync() {
+        bool ok = false;
+        try { ok = await this.RollbackAsync(); } catch { ok = false; }
+        this.inTxn = false;
+        return ok;
+    }
+    public bool ResetForPool() { return !this.inTxn; }
     nint sock;
     bool connected;
     string lastError;

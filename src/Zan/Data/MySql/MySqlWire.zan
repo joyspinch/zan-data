@@ -19,13 +19,6 @@ public class MySqlWire {
     // 从 wire 缓冲区中就地解析 length-encoded 整数；
     // 0xFB（NULL）返回 0 并把游标前进 1。
     // 直接在原始字节上累积十进制数值，完全消除临时字符串分配与 Convert.ToInt64 开销。
-    internal static long readLenencInt(string buf, List<int> cur) {
-        if (cur == null || cur.Count == 0) { return 0; }
-        int p = cur[0];
-        long v = readLenencIntRaw(buf, ref p);
-        cur[0] = p;
-        return v;
-    }
 
     // 从 wire 缓冲区中就地解析 length-encoded 整数（0 堆分配，使用栈标量引用偏移）；
     // 0xFB（NULL）返回 0 并把游标前进 1。
@@ -65,13 +58,6 @@ public class MySqlWire {
 
     // 读取 MySQL length-encoded 整数（1/3/4/9 字节形式，小端）；
     // 首字节 0xFB（NULL 标记）返回 -1，游标仍前进 1。
-    internal static long readLenenc(string buf, List<int> cur) {
-        if (cur == null || cur.Count == 0) { return -1; }
-        int p = cur[0];
-        long v = ReadLenencRaw(buf, ref p);
-        cur[0] = p;
-        return v;
-    }
 
     // 读取 MySQL length-encoded 整数（0 堆分配，使用栈标量引用偏移）；
     // 首字节 0xFB（NULL 标记）返回 -1，游标仍前进 1。
@@ -101,13 +87,6 @@ public class MySqlWire {
 
     // 读取 length-encoded 字符串：先读长度再取字节；
     // 0xFB（NULL）返回空串并把游标前进 1。
-    internal static string readLenencStr(string buf, List<int> cur) {
-        if (cur == null || cur.Count == 0) { return ""; }
-        int p = cur[0];
-        string s = ReadLenencStrRaw(buf, ref p);
-        cur[0] = p;
-        return s;
-    }
 
     // 读取 length-encoded 字符串（0 额外参数分配）；
     // 0xFB（NULL）返回空串并把游标前进 1。
@@ -127,19 +106,6 @@ public class MySqlWire {
 
     // 核心零分配原语：直接返回指向 buf 的 16 字节 StringView 切片。
     // 0 字节堆分配，0 次内存复制。
-    internal static StringView readLenencView(string buf, ref int p) {
-        if (buf == null || p < 0 || p >= buf.Length) { return StringView.Empty(); }
-        int b0 = buf[p] & 255;
-        if (b0 == 251) { p = p + 1; return StringView.Empty(); }
-        long rawLen = ReadLenencRaw(buf, ref p);
-        if (rawLen <= 0 || rawLen > 2147483647) { return StringView.Empty(); }
-        int len = (int)rawLen;
-        int rem = buf.Length - p;
-        if (len > rem) { len = rem > 0 ? rem : 0; }
-        int start = p;
-        p = p + len;
-        return buf.AsView(start, len);
-    }
 
     // 在 <c>h[0..hlen)</c> 中自 <c>from</c> 起查找字节串
     // <c>ndl</c>，返回匹配下标；找不到返回 -1。

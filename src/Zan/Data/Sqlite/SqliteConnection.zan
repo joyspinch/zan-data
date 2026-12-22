@@ -13,7 +13,7 @@ namespace Zan.Data.Sqlite;
 // 抛出 <see cref="DbException"/>，携带驱动返回码与
 // sqlite3_errmsg 文本；因此空结果集总意味着「无行」。
 // 失败不会中断连接，后续语句照常执行。
-public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSessionReset, IAsyncRowSource {
+public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSessionReset {
     // QueryAsync 内联 step 的让出阈值（微秒），见 QueryAsync。
     public static const long InlineSliceUs = 1000;
     public static const long InlineStepUs = 200;
@@ -544,7 +544,7 @@ public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSes
 
     // 首次定位和时间片之间的 step 卸载到阻塞线程。消费当前行后再决定是否推进，
     // 因此 First/Any/Take 不会预读下一行。时间片包含映射和用户谓词的耗时。
-    internal async void ScanAsync(string sql, DbParams ps, Func<IDataReader, bool> consume) {
+    public async void ScanAsync(string sql, DbParams ps, Func<IDataReader, bool> consume) {
         SqliteDataReader reader = this.ExecuteReader(sql, ps);
         try {
             bool available = await reader.ReadAsync();
@@ -674,6 +674,8 @@ public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSes
     // 事务 API 的快速标志。直接执行 SQL、最外层 SAVEPOINT 及自动回滚都可能使它过期。
     public bool inTxn;
 
+    public bool NeedsAsyncPoolReset() { return false; }
+    public async bool ResetForPoolAsync() { return this.ResetForPool(); }
     public bool ResetForPool() {
         lock (this.syncLock) {
             if (!this.connected || this.handle == 0 || this.activeReaders != 0) { return false; }

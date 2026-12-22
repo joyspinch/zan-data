@@ -11,7 +11,15 @@ using System.Threading;
 namespace Zan.Data.MySql;
 
 // 原生协程化 MySQL / MariaDB 客户端（支持明文、TLS 升级与 caching_sha2_password）。
-public partial class MySqlConnection : IDbConnection {
+public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
+    public bool NeedsAsyncPoolReset() { return this.inTxn; }
+    public async bool ResetForPoolAsync() {
+        bool ok = false;
+        try { ok = await this.RollbackAsync(); } catch { ok = false; }
+        this.inTxn = false;
+        return ok;
+    }
+    public bool ResetForPool() { return !this.inTxn; }
     nint sock;
     bool connected;
     string lastError;

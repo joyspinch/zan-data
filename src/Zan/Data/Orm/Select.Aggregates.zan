@@ -136,7 +136,7 @@ public partial class Select {
         return null;
     }
 
-    internal async void ScanAsync(IAsyncRowSource source, Func<IDataReader, bool> consume) {
+    internal async void ScanAsync(IReaderExecutor source, Func<IDataReader, bool> consume) {
         await source.ScanAsync(this.BuildSelect(), this.ps, consume);
     }
 

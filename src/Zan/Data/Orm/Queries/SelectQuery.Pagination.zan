@@ -399,9 +399,9 @@ public partial class SelectQuery<T> {
 
     async void ScanAsync(Select select, QueryWindow<T> window) {
         if (!window.NeedsRow()) { return; }
-        if (select.db is IAsyncRowSource) {
+        if (select.db is IReaderExecutor) {
             ReaderScan<T> scan = new ReaderScan<T>(this, window);
-            await select.ScanAsync((IAsyncRowSource)select.db, scan.Consume);
+            await select.ScanAsync((IReaderExecutor)select.db, scan.Consume);
             if (scan.Error != null) { throw scan.Error; }
             return;
         }

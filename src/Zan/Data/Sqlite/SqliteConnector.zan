@@ -19,11 +19,11 @@ public class SqliteConnector : IDbConnector {
 
     // 到 filename 的连接池。
     public static DbPool Pool(string filename, int maxSize) {
-        return new SqliteDbPool(filename, maxSize);
+        return new DbPool(new SqliteConnector(filename), maxSize);
     }
 
     public static DbPool Pool(string filename, int maxSize, string password) {
-        return new SqliteDbPool(filename, maxSize, password);
+        return new DbPool(new SqliteConnector(filename, password), maxSize);
     }
 
     // 同步打开一个新连接并返回。

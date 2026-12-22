@@ -1,7 +1,9 @@
+using System;
+
 namespace Zan.Data;
 
-// 可选流式结果读取器扩展契约：支持直读底层 IDataReader，避免中间 DbResult 全量物化分配。
+// 流式结果读取器扩展契约：支持直读底层 IDataReader 及异步逐行扫描，免去中间 DbResult 全量物化。
 public interface IReaderExecutor {
-    // 执行查询语句并返回只进流式读取器。
     IDataReader OpenReader(string sql, DbParams prms);
+    async void ScanAsync(string sql, DbParams ps, Func<IDataReader, bool> consume);
 }

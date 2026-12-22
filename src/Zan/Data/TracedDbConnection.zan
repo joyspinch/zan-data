@@ -277,6 +277,13 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
 
     public int GetProvider() { return this.inner.GetProvider(); }
     public bool IsConnected() { return this.inner.IsConnected(); }
+    public bool NeedsAsyncPoolReset() {
+        return this.inner is IPoolSessionReset && ((IPoolSessionReset)this.inner).NeedsAsyncPoolReset();
+    }
+    public async bool ResetForPoolAsync() {
+        if (this.inner is IPoolSessionReset) { return await ((IPoolSessionReset)this.inner).ResetForPoolAsync(); }
+        return true;
+    }
     public bool ResetForPool() {
         if (this.inner is IPoolSessionReset) { return ((IPoolSessionReset)this.inner).ResetForPool(); }
         return true;

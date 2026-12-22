@@ -31,7 +31,21 @@ namespace Zan.Data.Postgres;
 // 按 require 处理且证书校验恒开）、connect_timeout（秒，异步连接
 // 生效）、sslrootcert（PEM；非 Windows 客户端 TLS 必须提供或经
 // <see cref="SetTlsVerify"/> 关校验——与 HttpClient/MySql 同一约束）。
-public partial class PgConnection : IDbConnection {
+public partial class PgConnection : IDbConnection, IPoolSessionReset {
+    public bool NeedsAsyncPoolReset() { return this.inTxn && this.HasAsyncTls(); }
+    public async bool ResetForPoolAsync() {
+        bool ok = false;
+        try { ok = await this.RollbackAsync(); } catch { ok = false; }
+        this.inTxn = false;
+        return ok;
+    }
+    public bool ResetForPool() {
+        if (!this.inTxn) { return true; }
+        bool ok = true;
+        try { this.Rollback(); } catch { ok = false; }
+        this.inTxn = false;
+        return ok;
+    }
     nint sock;
     TlsStream tls;  // 非空 = 异步通道已加密
     TlsEngine syncTls;  // 非空 = 同步通道已加密（直接驱动引擎）
