@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Zan.Data.Firebird;
 
 // 构建中的行：单元格强类型实体列表。
-public class FbRow {
+internal class FbRow {
     public List<FbCell> cells;
 
     // 构造 n 格、默认全 NULL 的行。

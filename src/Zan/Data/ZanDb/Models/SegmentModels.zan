@@ -544,7 +544,7 @@ public class SegmentWriter {
 }
 
 // RecordTable 二级索引内存 B+Tree 节点（无父指针，杜绝 ARC 环引用）
-public class SortedKeyNode {
+internal class SortedKeyNode {
     internal bool isLeaf;
     internal List<string> keys;
     internal List<SortedKeyNode> children;

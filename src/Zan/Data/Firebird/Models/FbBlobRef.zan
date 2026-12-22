@@ -3,7 +3,7 @@ using System;
 namespace Zan.Data.Firebird;
 
 // 载荷仍需另行取回的 BLOB 列。
-public class FbBlobRef {
+internal class FbBlobRef {
     public FbRow row;
     public int col;
     public FbBytes id;

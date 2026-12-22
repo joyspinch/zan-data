@@ -4,7 +4,7 @@ namespace Zan.Data.SqlServer;
 
 // TDS 数据类型 ID（TYPE_INFO），按其长度在
 // 线上的传输方式分组。
-public class TdsType {
+internal class TdsType {
     // 定长，线上无长度字节。
     public static int NULLTYPE  = 31;  // 0x1F
     public static int INT1      = 48;  // 0x30

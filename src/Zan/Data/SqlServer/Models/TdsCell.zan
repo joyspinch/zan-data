@@ -6,7 +6,7 @@ namespace Zan.Data.SqlServer;
 // 仅凭文本无法表达这一区别。整型值（INT2/INT4/INT8/INTN）额外
 // 以 ival 携带（intKind 1），行组装直接产出类型化
 // DbCell，免一次十进制格式化-重解析往返。
-public class TdsCell {
+internal class TdsCell {
     public string text;
     public bool isNull;
     // intKind 1 时的 64 位整数值。

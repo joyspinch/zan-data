@@ -5,7 +5,7 @@ namespace Zan.Data.Firebird;
 
 // 解码后的状态向量：gds 错误码、SQL 码和可读
 // 消息（由服务器的参数列表拼装）。
-public class FbError {
+internal class FbError {
     public List<int> codes;
     public int sqlCode;
     public string message;

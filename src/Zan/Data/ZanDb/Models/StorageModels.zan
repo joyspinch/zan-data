@@ -52,7 +52,7 @@ public class CollectionSearchState {
     }
 }
 
-public class ZanDbIoLease {
+internal class ZanDbIoLease {
     public ZanDbIoState state;
     public Timer timer;
 
@@ -75,7 +75,7 @@ public class ZanDbIoLease {
     public void ThrowIfAborted() { this.state.ThrowIfAborted(); }
 }
 
-public class ZanDbIoState {
+internal class ZanDbIoState {
     public object sync;
     public nint socket;
     public long deadline;

@@ -3,7 +3,7 @@ using System;
 namespace Zan.Data.Firebird;
 
 // op_response 应答：对象句柄、id、info 缓冲区与状态向量。
-public class FbResponse {
+internal class FbResponse {
     public int handle;
     public FbBytes oid;
     public FbBytes buf;

@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Zan.Data.Firebird;
 
 // ARC4 密钥流（Firebird 3+ 线路加密；发送与接收方向各需独立实例）。
-public class FbArc4 {
+internal class FbArc4 {
     private byte[] s;
     public int x;
     public int y;

@@ -8,7 +8,7 @@ namespace Zan.Data.SqlServer;
 // 所有值都转为文本：SQL Server 发送十几种二进制
 // 编码，而 <see cref="DbResult"/> 基于文本，因此转换
 // 必须在此完成，并对所有调用方共享。
-public class TdsValue {
+internal class TdsValue {
     // 十六进制渲染用的字符表。
     public static string HEX = "0123456789abcdef";
 
