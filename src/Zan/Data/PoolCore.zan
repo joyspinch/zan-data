@@ -239,7 +239,10 @@ public class PoolCore<T> {
                 this.UndoReserve();
                 c = this.TakeIdleEntry(true, false);
             }
-        } finally { this.WakeAll(); }
+        } finally {
+            this.WakeAll();
+            this.gate.Close();
+        }
     }
 
     // 后端不可达时按计数退避（每 retryEvery 次放行一次重试），不依赖时钟，跨平台一致。
