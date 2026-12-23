@@ -12,8 +12,13 @@ public class MySqlWire {
     // len <= 0 时返回空串。直接基于 Substring 实现单次原生复制，
     // 免去 new byte[] + 逐字节复制 + ToStr 的双重堆分配。
     public static string BytesToStr(string buf, int off, int len) {
-        if (buf == null || off < 0 || len <= 0 || off + len > buf.Length) { return ""; }
+        if (buf == null || off < 0 || len <= 0 || off > buf.Length || len > buf.Length - off) { return ""; }
         return buf.Substring(off, len);
+    }
+
+    public static string BytesToStr(byte[] buf, int off, int len) {
+        if (buf == null || off < 0 || len <= 0 || off > buf.Length || len > buf.Length - off) { return ""; }
+        return buf.ToStr(off, len);
     }
 
     // 从 wire 缓冲区中就地解析 length-encoded 整数；
@@ -67,17 +72,17 @@ public class MySqlWire {
         if (b0 < 251) { p = p + 1; return b0; }
         if (b0 == 251) { p = p + 1; return -1; }
         if (b0 == 252) {
-            if (p + 3 > buf.Length) { return -1; }
+            if (3 > buf.Length - p) { return -1; }
             int v = (buf[p+1]&255)|((buf[p+2]&255)<<8);
             p = p + 3; return v;
         }
         if (b0 == 253) {
-            if (p + 4 > buf.Length) { return -1; }
+            if (4 > buf.Length - p) { return -1; }
             int v = (buf[p+1]&255)|((buf[p+2]&255)<<8)|((buf[p+3]&255)<<16);
             p = p + 4; return v;
         }
         if (b0 == 254) {
-            if (p + 9 > buf.Length) { return -1; }
+            if (9 > buf.Length - p) { return -1; }
             long v = 0; 
             for (int i = 0; i < 8; i = i + 1) { v = v | ((long)(buf[p+1+i]&255) << (8*i)); }
             p = p + 9; return v;
@@ -113,7 +118,7 @@ public class MySqlWire {
         if (h == null || ndl == null || from < 0 || hlen <= 0 || nlen <= 0) { return -1; }
         if (hlen > h.Length) { hlen = h.Length; }
         if (nlen > ndl.Length) { nlen = ndl.Length; }
-        if (from + nlen > hlen) { return -1; }
+        if (from > hlen || nlen > hlen - from) { return -1; }
         byte first = (byte)(ndl[0] & 255);
         nint hp = (nint)h;
         nint np = (nint)ndl;
@@ -146,7 +151,7 @@ public class MySqlWire {
         if (b == 128) { return -1; } // DER 禁用不定长 0x80
         int nb = b - 128;
         if (nb <= 0 || nb > 4) { return -1; } // 最大 4 字节表示，防止整数溢出
-        if (pos + nb > der.Length) { return -1; } // 截断守卫，严禁越界读穿
+        if (nb > der.Length - pos) { return -1; } // 截断守卫，严禁越界读穿
         int v = 0;
         for (int i = 0; i < nb; i = i + 1) {
             v = (v << 8) | (der[pos] & 255);
