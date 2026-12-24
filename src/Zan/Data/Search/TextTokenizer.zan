@@ -132,8 +132,10 @@ public class TextTokenizer {
 
     private void EnsureAuxPool(int need) {
         if (need <= this.auxPoolText.Length) { return; }
-        int newCap = this.auxPoolText.Length * 2;
-        while (newCap < need) { newCap = newCap * 2; }
+        long newCapL = this.auxPoolText.Length > 0 ? (long)this.auxPoolText.Length * 2L : 16L;
+        while (newCapL < (long)need) { newCapL = newCapL * 2L; }
+        if (newCapL > 2147483647L) { newCapL = (long)need; }
+        int newCap = (int)newCapL;
         string[] gText = new string[newCap];
         int[] gOff = new int[newCap];
         int n = this.auxPoolCount;
@@ -747,7 +749,10 @@ public class TextTokenizer {
         int w = cursor;
         while (cursor < n) {
             if (w + 4 > cap) {
-                int newCap = cap * 2;
+                long newCapL = cap > 0 ? (long)cap * 2L : 64L;
+                if (newCapL < (long)w + 4L) { newCapL = (long)w + 4L; }
+                if (newCapL > 2147483647L) { newCapL = (long)w + 4L; }
+                int newCap = (int)newCapL;
                 byte[] grown = new byte[newCap];
                 Buffer.BlockCopy(outBuf, 0, grown, 0, w);
                 outBuf = grown;

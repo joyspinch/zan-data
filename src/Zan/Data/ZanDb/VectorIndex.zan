@@ -747,9 +747,10 @@ public class VectorIndex {
             this.addWork = work;
         } else {
             if (work.visited.Length < needed) {
-                int cap = work.visited.Length * 2;
-                while (cap < needed) { cap = cap * 2; }
-                work.visited = new int[cap];
+                long capL = work.visited.Length > 0 ? (long)work.visited.Length * 2L : 64L;
+                while (capL < (long)needed) { capL = capL * 2L; }
+                if (capL > 2147483647L) { capL = (long)needed; }
+                work.visited = new int[(int)capL];
                 work.epoch = 0;
             } else if (work.epoch >= 2147483600) {
                 int[] v = work.visited;
