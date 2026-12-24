@@ -20,11 +20,13 @@ public class FbBuf {
     }
 
     private void Ensure(int add) {
-        int need = this.len + add;
-        if (need <= this.buf.Length) { return; }
-        int cap = this.buf.Length * 2;
-        while (cap < need) { cap = cap * 2; }
-        byte[] next = new byte[cap];
+        long needL = (long)this.len + (long)add;
+        if (needL <= (long)this.buf.Length) { return; }
+        if (needL > 2147483647L) { throw new ArgumentException("FbBuf size overflow"); }
+        long capL = this.buf.Length > 0 ? (long)this.buf.Length * 2L : 64L;
+        while (capL < needL) { capL = capL * 2L; }
+        if (capL > 2147483647L) { capL = needL; }
+        byte[] next = new byte[(int)capL];
         if (this.len > 0) {
             NativeMemory.Copy((nint)next, (nint)this.buf, (long)this.len);
         }
