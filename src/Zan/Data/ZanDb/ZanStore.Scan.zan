@@ -587,8 +587,10 @@ public List<string> IntegrityCheck() {
         sf.Close();
     }
     // 校验在线段列表与清单一致（无全键内存索引）
+    HashSet<long> idSet = new HashSet<long>();
+    for (int i = 0; i < ids.Count; i = i + 1) { idSet.Add(ids[i]); }
     for (int i = 0; i < this.segs.Count; i = i + 1) {
-        if (!ids.Contains(this.segs[i].id)) {
+        if (!idSet.Contains(this.segs[i].id)) {
             problems.Add("loaded segment " + Convert.ToString(this.segs[i].id) + " missing from manifest");
         }
     }
