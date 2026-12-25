@@ -173,10 +173,54 @@ public partial class SelectQuery<T> {
         return fetch;
     }
 
+    private List<T> FetchRowsByPkIds(Col pk, List<long> ids) {
+        if (ids.Count <= 500) {
+            Select fetch = this.BuildFetchByPkSelect(pk, ids);
+            return this.MapAll(fetch.Rows());
+        }
+        List<T> raw = new List<T>();
+        raw.Reserve(ids.Count);
+        int pos = 0;
+        while (pos < ids.Count) {
+            int take = ids.Count - pos;
+            if (take > 500) { take = 500; }
+            List<long> chunk = new List<long>(take);
+            for (int i = 0; i < take; i = i + 1) { chunk.Add(ids[pos + i]); }
+            Select fetch = this.BuildFetchByPkSelect(pk, chunk);
+            List<T> part = this.MapAll(fetch.Rows());
+            for (int i = 0; i < part.Count; i = i + 1) { raw.Add(part[i]); }
+            pos = pos + take;
+        }
+        return raw;
+    }
+
+    private async List<T> FetchRowsByPkIdsAsync(Col pk, List<long> ids) {
+        if (ids.Count <= 500) {
+            Select fetch = this.BuildFetchByPkSelect(pk, ids);
+            DbResult fetchedRows = await fetch.RowsAsync();
+            return this.MapAll(fetchedRows);
+        }
+        List<T> raw = new List<T>();
+        raw.Reserve(ids.Count);
+        int pos = 0;
+        while (pos < ids.Count) {
+            int take = ids.Count - pos;
+            if (take > 500) { take = 500; }
+            List<long> chunk = new List<long>(take);
+            for (int i = 0; i < take; i = i + 1) { chunk.Add(ids[pos + i]); }
+            Select fetch = this.BuildFetchByPkSelect(pk, chunk);
+            DbResult fetchedRows = await fetch.RowsAsync();
+            List<T> part = this.MapAll(fetchedRows);
+            for (int i = 0; i < part.Count; i = i + 1) { raw.Add(part[i]); }
+            pos = pos + take;
+        }
+        return raw;
+    }
+
     // ZxPHP 三段式自适应高性能分页：
     // 1) 单主键表走 SELECT COUNT(t."pk") 覆盖索引计数；
     // 2) 过半深页码（page > (totalPages + 1) / 2）自动翻转 ORDER BY + 反向 OFFSET 截断并在内存原位还原顺序；
-    // 3) 宽表（列数 >= 4）或偏移量 >= 64 时启用两段式延迟关联（先仅扫索引取 PK 列表，再 WHERE pk IN (...) 取整行并按原序 O(K) 缝合）。
+    // 3) 宽表（列数 >= 4）或偏移量 >= 64 时启用两段式延迟关联（先仅扫索引取 PK 列表，再按 500 分片 WHERE pk IN (...) 回表并按原序 O(K) 缝合）。
     public PageResult<T> ToPageAuto(int page, int pageSize) {
         if (page < 1) { page = 1; }
         if (pageSize <= 0) { pageSize = 10; }
@@ -196,7 +240,7 @@ public partial class SelectQuery<T> {
         int totalPages = (int)(((long)total + (long)pageSize - 1L) / (long)pageSize);
 
         Col singlePk = query.meta != null ? query.meta.SinglePkCol : null;
-        bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null && take <= 2000;
+        bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null;
         if (canTwoPhase) {
             query.inner.EnsureDeterministicPkOrder(singlePk.Col);
         }
@@ -221,8 +265,7 @@ public partial class SelectQuery<T> {
             if (ids.Count == 0) {
                 return new PageResult<T>(new List<T>(), total, page, pageSize);
             }
-            Select fetch = query.BuildFetchByPkSelect(singlePk, ids);
-            List<T> raw = query.MapAll(fetch.Rows());
+            List<T> raw = query.FetchRowsByPkIds(singlePk, ids);
             List<T> ordered = query.OrderRowsByPkIds(ids, raw);
             if (query.includeFields.Count > 0 && ordered.Count > 0) {
                 query.PopulateNavigationsBatch(ordered);
@@ -256,7 +299,7 @@ public partial class SelectQuery<T> {
         int totalPages = (int)(((long)total + (long)pageSize - 1L) / (long)pageSize);
 
         Col singlePk = query.meta != null ? query.meta.SinglePkCol : null;
-        bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null && take <= 2000;
+        bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null;
         if (canTwoPhase) {
             query.inner.EnsureDeterministicPkOrder(singlePk.Col);
         }
@@ -281,9 +324,7 @@ public partial class SelectQuery<T> {
             if (ids.Count == 0) {
                 return new PageResult<T>(new List<T>(), total, page, pageSize);
             }
-            Select fetch = query.BuildFetchByPkSelect(singlePk, ids);
-            DbResult fetchedRows = await fetch.RowsAsync();
-            List<T> raw = query.MapAll(fetchedRows);
+            List<T> raw = await query.FetchRowsByPkIdsAsync(singlePk, ids);
             List<T> ordered = query.OrderRowsByPkIds(ids, raw);
             if (query.includeFields.Count > 0 && ordered.Count > 0) {
                 await query.PopulateNavigationsBatchAsync(ordered);
@@ -780,10 +821,15 @@ internal class NavigationBatch<T> {
         if (ids.Count == 0) { return null; }
         Meta target = meta.NavigationTarget(field, type);
         batch.target = target;
-        batch.idColumn = "id";
-        for (int i = 0; i < target.Cols.Count; i++) {
-            Col c = target.Cols[i];
-            if (c.Field == "id" || c.Field == "Id") { batch.idColumn = c.Col; break; }
+        Col targetPk = target.PkCol();
+        if (targetPk != null) {
+            batch.idColumn = targetPk.Col;
+        } else {
+            batch.idColumn = "id";
+            for (int i = 0; i < target.Cols.Count; i++) {
+                Col c = target.Cols[i];
+                if (c.Field == "id" || c.Field == "Id") { batch.idColumn = c.Col; break; }
+            }
         }
         int p = db.GetProvider();
         batch.prefix = "SELECT * FROM " + Dialect.QuoteIdentifier(p, target.Table)

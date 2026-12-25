@@ -158,6 +158,50 @@ class Program {
         string pJson = p1.ToJson();
         Check(pJson.Contains("\"total\":2") && pJson.Contains("\"Batch_V2_LastWins\"") && pJson.Contains("\"Batch_Row3\""), "page-direct-json");
 
+        // 9. 回归：排序列名包含主键名子串（cat_id 包含 id）时，EnsureDeterministicPkOrder 仍必须追加 t."id" 保序
+        for (int pg = 1; pg <= 10; pg = pg + 1) {
+            PageResult<ZxArticle> expectedCat = dao.Select()
+                .OrderByDescending(x => x.cat_id)
+                .OrderBy(x => x.id)
+                .ToPageResult(pg, 10);
+            PageResult<ZxArticle> autoCatSync = dao.Select()
+                .OrderByDescending(x => x.cat_id)
+                .ToPageAuto(pg, 10);
+            PageResult<ZxArticle> autoCatAsync = await dao.Select()
+                .OrderByDescending(x => x.cat_id)
+                .ToPageAutoAsync(pg, 10);
+            Check(autoCatSync.items.Count == expectedCat.items.Count && autoCatAsync.items.Count == expectedCat.items.Count, "cat-id-len-p" + Convert.ToString(pg));
+            for (int k = 0; k < expectedCat.items.Count; k = k + 1) {
+                Check(autoCatSync.items[k].id == expectedCat.items[k].id, "cat-id-sync-p" + Convert.ToString(pg) + "-k" + Convert.ToString(k));
+                Check(autoCatAsync.items[k].id == expectedCat.items[k].id, "cat-id-async-p" + Convert.ToString(pg) + "-k" + Convert.ToString(k));
+            }
+        }
+
+        // 10. 回归：ORDER BY 含 NULLS LAST / COLLATE 时 TryReverseOrderInPlace 安全降级正向扫描不拼坏 SQL
+        SelectQuery<ZxArticle> nullsQ = dao.Select();
+        nullsQ.inner.OB("t.\"score\" DESC NULLS LAST");
+        PageResult<ZxArticle> nullsDeep = nullsQ.ToPageAuto(9, 10);
+        Check(nullsDeep.total == 92 && nullsDeep.items.Count == 10, "nulls-last-deep-fallback");
+
+        // 11. 回归：单页超过 500 条（如 1200 条）两段式延迟关联按 500 分片回表并保持严格顺序
+        List<ZxArticle> bulk = new List<ZxArticle>();
+        for (int i = 1001; i <= 2200; i = i + 1) {
+            ZxArticle a = new ZxArticle();
+            a.id = i;
+            a.cat_id = 99;
+            a.status = 1;
+            a.score = 2201 - i;
+            a.title = "Bulk_" + Convert.ToString(i);
+            a.is_delete = 0;
+            bulk.Add(a);
+        }
+        Check(dao.InsertBatchChunked(bulk, 500) == 1200, "insert-bulk-1200");
+        PageResult<ZxArticle> bigSync = dao.WhereEq(x => x.cat_id, 99).OrderByDescending(x => x.score).ToPageAuto(1, 1200);
+        PageResult<ZxArticle> bigAsync = await dao.WhereEq(x => x.cat_id, 99).OrderByDescending(x => x.score).ToPageAutoAsync(1, 1200);
+        Check(bigSync.total == 1200 && bigSync.items.Count == 1200 && bigAsync.items.Count == 1200, "big-chunked-1200-count");
+        Check(bigSync.items[0].id == 1001 && bigSync.items[1199].id == 2200, "big-chunked-1200-sync-order");
+        Check(bigAsync.items[0].id == 1001 && bigAsync.items[1199].id == 2200, "big-chunked-1200-async-order");
+
         db.Close();
         Console.WriteLine("PASS orm_zx_auto_page_and_typed_where");
     }

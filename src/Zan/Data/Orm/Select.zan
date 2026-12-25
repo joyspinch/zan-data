@@ -1091,6 +1091,44 @@ public partial class Select {
         return true;
     }
 
+    private static bool OrderByContainsColumn(string cur, string pkCol) {
+        if (cur == null || cur.Length == 0 || pkCol == null || pkCol.Length == 0) { return false; }
+        string want = pkCol.ToLower();
+        List<string> parts = cur.Split(",");
+        for (int i = 0; i < parts.Count; i = i + 1) {
+            string term = parts[i].Trim();
+            if (term.Length == 0) { continue; }
+            string upper = term.ToUpper();
+            if (upper.EndsWith(" NULLS FIRST")) {
+                term = term.Substring(0, term.Length - 12).Trim();
+                upper = term.ToUpper();
+            } else if (upper.EndsWith(" NULLS LAST")) {
+                term = term.Substring(0, term.Length - 11).Trim();
+                upper = term.ToUpper();
+            }
+            if (upper.EndsWith(" DESC")) {
+                term = term.Substring(0, term.Length - 5).Trim();
+            } else if (upper.EndsWith(" ASC")) {
+                term = term.Substring(0, term.Length - 4).Trim();
+            }
+            int dot = term.LastIndexOf(".");
+            if (dot >= 0) {
+                term = term.Substring(dot + 1).Trim();
+            }
+            if (term.Length >= 2) {
+                int first = term[0] & 255;
+                int last = term[term.Length - 1] & 255;
+                if ((first == 34 && last == 34) || (first == 96 && last == 96) || (first == 91 && last == 93)) {
+                    term = term.Substring(1, term.Length - 2);
+                }
+            }
+            if (term.ToLower() == want) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     internal void EnsureDeterministicPkOrder(string pkCol) {
         if (pkCol == null || pkCol.Length == 0 || !this.meta.Has(pkCol)) { return; }
         if (this.obLen == 0) {
@@ -1098,8 +1136,7 @@ public partial class Select {
             return;
         }
         string cur = Buffer.GetString(this.obBuf, 0, this.obLen);
-        string qpk = Dialect.QuoteIdentifier(this.Provider(), pkCol);
-        if (cur.IndexOf(qpk) < 0 && cur.IndexOf(pkCol) < 0) {
+        if (!Select.OrderByContainsColumn(cur, pkCol)) {
             this.OrderBySafe(pkCol);
         }
     }
@@ -1114,8 +1151,9 @@ public partial class Select {
         for (int i = 0; i < parts.Count; i = i + 1) {
             string term = parts[i].Trim();
             if (term.Length == 0) { return false; }
-            if (i > 0) { sb.Append(", "); }
             string upper = term.ToUpper();
+            if (upper.IndexOf("NULLS ") >= 0 || upper.IndexOf("COLLATE ") >= 0) { return false; }
+            if (i > 0) { sb.Append(", "); }
             if (upper.EndsWith(" DESC")) {
                 sb.Append(term.Substring(0, term.Length - 5).Trim());
             } else if (upper.EndsWith(" ASC")) {
