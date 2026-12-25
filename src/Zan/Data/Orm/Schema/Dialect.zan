@@ -672,6 +672,16 @@ public class Dialect {
             + Dialect.QuoteIdentifier(p, t) + " (" + qcols.ToString() + ")";
     }
 
+    private static string SafeIndexDdl(int p, string nm, string t, string cols, bool uniq) {
+        string ddl = Dialect.IndexDdl(p, nm, t, cols, uniq);
+        bool supportsIfNotExists = p == DbProvider.SQLite || p == DbProvider.PostgreSQL
+            || p == DbProvider.OpenGauss || p == DbProvider.Kingbase;
+        if (supportsIfNotExists) {
+            return ddl.Replace("INDEX ", "INDEX IF NOT EXISTS ");
+        }
+        return ddl;
+    }
+
     // 索引不存在时创建；DDL 失败（负返回值）抛 DbException。
     public static void EnsureIndex(IDbExecutor db, string nm, string t, string cols,
                             bool uniq) {
@@ -680,7 +690,7 @@ public class Dialect {
         DbResult r = db.Query(Dialect.HasIndexSql(p),
                               Dialect.IndexProbeParams(p, nm, t));
         if (r != null && r.RowCount() > 0 && r.GetInt(0, 0) > 0) { return; }
-        string ddl = Dialect.IndexDdl(p, nm, t, cols, uniq);
+        string ddl = Dialect.SafeIndexDdl(p, nm, t, cols, uniq);
         int n = db.Execute(ddl);
         if (n < 0) {
             throw new DbException("DDL failed: " + ddl, 0, DbProvider.Unknown);
@@ -695,7 +705,7 @@ public class Dialect {
         DbResult r = await db.QueryAsync(Dialect.HasIndexSql(p),
                                          Dialect.IndexProbeParams(p, nm, t));
         if (r != null && r.RowCount() > 0 && r.GetInt(0, 0) > 0) { return true; }
-        string ddl = Dialect.IndexDdl(p, nm, t, cols, uniq);
+        string ddl = Dialect.SafeIndexDdl(p, nm, t, cols, uniq);
         int n = await db.ExecuteAsync(ddl);
         if (n < 0) {
             throw new DbException("DDL failed: " + ddl, 0, DbProvider.Unknown);

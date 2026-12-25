@@ -72,15 +72,26 @@ public class Sync {
         return true;
     }
 
+    private static string SafeCreateDdl(int p, Meta m, string t) {
+        string ddl = Sync.CreateDdl(p, m, t);
+        bool supportsIfNotExists = p == DbProvider.SQLite || p == DbProvider.MySQL
+            || p == DbProvider.MariaDB || p == DbProvider.PostgreSQL
+            || p == DbProvider.OpenGauss || p == DbProvider.Kingbase;
+        if (supportsIfNotExists && ddl.StartsWith("CREATE TABLE ")) {
+            return "CREATE TABLE IF NOT EXISTS " + ddl.Substring(13);
+        }
+        return ddl;
+    }
+
     // 同步路径的 schema 同步：缺表则建表并建全部索引；表已存在时
-    // 逐列比对、缺列加列，最后补齐索引（幂等，可重复调用）。
+    // 逐列比对、缺列加列，最后补齐索引（幂等，多 worker 并发启动安全）。
     public static void Sync(IDbExecutor db, Meta m) {
         if (db == null) { throw new ArgumentNullException("db"); }
         if (m == null) { throw new ArgumentNullException("m"); }
         int p = db.GetProvider();
         string t = m.Table;
         if (!Dialect.HasTable(db, t)) {
-            Sync.ExecDdl(db, Sync.CreateDdl(p, m, t));
+            Sync.ExecDdl(db, Sync.SafeCreateDdl(p, m, t));
             Sync.Indexes(db, m, t);
             return;
         }
@@ -102,7 +113,7 @@ public class Sync {
         string t = m.Table;
         bool exists = await Dialect.HasTableAsync(db, t);
         if (!exists) {
-            await Sync.ExecDdlAsync(db, Sync.CreateDdl(p, m, t));
+            await Sync.ExecDdlAsync(db, Sync.SafeCreateDdl(p, m, t));
             await Sync.IndexesAsync(db, m, t);
             return true;
         }
