@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using Zan.Linq;
-using Zan.Data.ZanDb;
+using Zan.Cube;
 using Zan.Barcode;
 using Zan.Text.CodePage;
 using Zan.Drawing;

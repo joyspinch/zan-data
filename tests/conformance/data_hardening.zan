@@ -2,8 +2,8 @@ using System;
 using Zan.Data;
 using Zan.Data.SqlServer;
 using Zan.Data.Firebird;
-using Zan.Data.ZanDb;
-using Zan.Data.ZanDb.Server;
+using Zan.Cube;
+using Zan.Cube.Server;
 using Zan.Json;
 
 namespace Conf;

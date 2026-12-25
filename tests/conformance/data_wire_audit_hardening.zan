@@ -2,8 +2,8 @@ using System;
 using Zan.Data;
 using Zan.Data.Postgres;
 using Zan.Data.MySql;
-using Zan.Data.ZanDb;
-using Zan.Data.ZanDb.Server;
+using Zan.Cube;
+using Zan.Cube.Server;
 using Zan.Json;
 
 public class Program {

@@ -8,7 +8,7 @@ using Zan.Data.Redis;
 using Zan.Data.Sqlite;
 using Zan.Data.SqlServer;
 using Zan.Data.TDengine;
-using Zan.Data.ZanDb;
+using Zan.Cube;
 using System.IO;
 using Zan.Json;
 
