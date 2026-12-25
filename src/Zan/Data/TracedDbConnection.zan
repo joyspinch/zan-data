@@ -1,7 +1,5 @@
 using System;
 using System.Diagnostics;
-using Zan.Data.MySql;
-using Zan.Data.Postgres;
 
 namespace Zan.Data;
 
@@ -56,7 +54,8 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
 
     private bool IsExecuteFailure(int rows, bool isAsync) {
         // These driver paths document -1 as a failure. ODBC also uses it for unknown row counts.
-        return rows == -1 && (this.inner is MySqlSyncConnection || (!isAsync && this.inner is PgConnection));
+        int provider = this.inner.GetProvider();
+        return rows == -1 && (provider == DbProvider.MySQL || (!isAsync && provider == DbProvider.PostgreSQL));
     }
 
     public DbResult Query(string sql) {

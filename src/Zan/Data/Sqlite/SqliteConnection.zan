@@ -1,6 +1,5 @@
 using System;
 using Zan.Data;
-using Zan.Data.Orm;
 
 namespace Zan.Data.Sqlite;
 
@@ -147,6 +146,15 @@ public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSes
     // 该句柄必须由调用方 close，否则每次失败的打开都会
     // 泄漏一整个 sqlite3 连接对象（约 1.5KB）。数据库不可达时
     // 连接池每个请求都会尝试打开一次，泄漏便随请求线性增长。
+    [ModuleInitializer]
+    internal static void RegisterDriver() {
+        DbDriverRegistry.Register(DbProvider.SQLite, SqliteConnection.OpenAsConnection);
+    }
+
+    private static IDbConnection OpenAsConnection(string filename) {
+        return SqliteConnection.Open(filename);
+    }
+
     public static SqliteConnection Open(string filename) {
         SqliteConnection conn = SqliteConnection.OpenHandle(filename);
         if (conn.connected) {
@@ -355,9 +363,6 @@ public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSes
     // 结果集。值通过 sqlite3_bind_* 按原生方式绑定。
     // 失败时抛出 <see cref="DbException"/>——包括取行
     // 中途的 step 错误，不再把截短的结果集当成功返回。
-    public Zan.Data.Orm.SelectQuery<T> Query<T>() {
-        return new Zan.Data.Orm.SelectQuery<T>(this, Zan.Data.Orm.Meta.For<T>());
-    }
 
     private static void AppendCurrentRow(DbResult result, nint stmt, int colCount) {
         List<DbCell> cells = new List<DbCell>(colCount);

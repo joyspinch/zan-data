@@ -1,0 +1,26 @@
+using System;
+
+namespace Zan.Data;
+
+// 数据库驱动连接打开器注册表：让上层 ORM（如 ZanSqlBuilder）按 DbProvider 打开连接，
+// 无需反向依赖任何具体驱动命名空间（Sqlite / MySql / Postgres / 自定义驱动）。
+public class DbDriverRegistry {
+    private static Dict<int, Func<string, IDbConnection>> openers;
+
+    public static void Register(int provider, Func<string, IDbConnection> opener) {
+        if (opener == null) { return; }
+        if (DbDriverRegistry.openers == null) {
+            DbDriverRegistry.openers = new Dict<int, Func<string, IDbConnection>>();
+        }
+        DbDriverRegistry.openers[provider] = opener;
+    }
+
+    public static IDbConnection Open(int provider, string connectionString) {
+        if (DbDriverRegistry.openers == null) { return null; }
+        Func<string, IDbConnection> opener = null;
+        if (!DbDriverRegistry.openers.TryGetValue(provider, out opener) || opener == null) {
+            return null;
+        }
+        return opener(connectionString);
+    }
+}

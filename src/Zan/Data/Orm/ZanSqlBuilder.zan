@@ -1,6 +1,5 @@
 using System;
 using Zan.Data;
-using Zan.Data.Sqlite;
 
 namespace Zan.Data.Orm;
 
@@ -51,9 +50,11 @@ public class ZanSqlBuilder {
         if (this.pool != null) {
             return new ZanSql(this.pool);
         }
-        if (this.provider == DbProvider.SQLite && this.connectionString != null && this.connectionString.Length > 0) {
-            SqliteConnection c = SqliteConnection.Open(this.connectionString);
-            return new ZanSql(c);
+        if (this.connectionString != null && this.connectionString.Length > 0) {
+            IDbConnection c = DbDriverRegistry.Open(this.provider, this.connectionString);
+            if (c != null) {
+                return new ZanSql(c);
+            }
         }
         throw new Exception("ZanSqlBuilder: no valid connection or pool configured");
     }
