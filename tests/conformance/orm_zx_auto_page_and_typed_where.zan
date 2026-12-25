@@ -79,7 +79,7 @@ class Program {
         Check(del5 != null && del5.is_delete == 1 && del5.update_at >= first.update_at, "with-deleted-visible");
 
         // 显式指定 WhereEq(x => x.is_delete, 1) 时不应叠加 is_delete = 0 造成恒假
-        int recycleCount = dao.WhereEq(x => x.is_delete, 1).Count();
+        int recycleCount = dao.Select().WhereEq(x => x.is_delete, 1).Count();
         Check(recycleCount == 3, "explicit-is-delete-query");
 
         // 5. 编译期零裸字符串类型化字段选择器条件链（捕获运行期局部变量零 E3103、零闭包分配）
@@ -88,7 +88,7 @@ class Program {
         int targetStatus = 1;
         int minScore = 1;
         string kw = "Art_2";
-        List<ZxArticle> filtered = await dao
+        List<ZxArticle> filtered = await dao.Select()
             .WhereEq(x => x.cat_id, targetCat)
             .WhereEqIf(filterStatus, x => x.status, targetStatus)
             .WhereGe(x => x.score, minScore)
@@ -154,7 +154,7 @@ class Program {
         Check(dao.FindById(3).title == "Batch_Row3" && dao.FindById(3).score == 888, "case-when-row3");
 
         // 8. 零中间字典直写 JSON 序列化（OrmJson / PageResult.ToJson）
-        PageResult<ZxArticle> p1 = dao.WhereIn(x => x.id, new List<int> { 1, 3 }).OrderBy(x => x.id).ToPageAuto(1, 10);
+        PageResult<ZxArticle> p1 = dao.Select().WhereIn(x => x.id, new List<int> { 1, 3 }).OrderBy(x => x.id).ToPageAuto(1, 10);
         string pJson = p1.ToJson();
         Check(pJson.Contains("\"total\":2") && pJson.Contains("\"Batch_V2_LastWins\"") && pJson.Contains("\"Batch_Row3\""), "page-direct-json");
 
@@ -196,8 +196,8 @@ class Program {
             bulk.Add(a);
         }
         Check(dao.InsertBatchChunked(bulk, 500) == 1200, "insert-bulk-1200");
-        PageResult<ZxArticle> bigSync = dao.WhereEq(x => x.cat_id, 99).OrderByDescending(x => x.score).ToPageAuto(1, 1200);
-        PageResult<ZxArticle> bigAsync = await dao.WhereEq(x => x.cat_id, 99).OrderByDescending(x => x.score).ToPageAutoAsync(1, 1200);
+        PageResult<ZxArticle> bigSync = dao.Select().WhereEq(x => x.cat_id, 99).OrderByDescending(x => x.score).ToPageAuto(1, 1200);
+        PageResult<ZxArticle> bigAsync = await dao.Select().WhereEq(x => x.cat_id, 99).OrderByDescending(x => x.score).ToPageAutoAsync(1, 1200);
         Check(bigSync.total == 1200 && bigSync.items.Count == 1200 && bigAsync.items.Count == 1200, "big-chunked-1200-count");
         Check(bigSync.items[0].id == 1001 && bigSync.items[1199].id == 2200, "big-chunked-1200-sync-order");
         Check(bigAsync.items[0].id == 1001 && bigAsync.items[1199].id == 2200, "big-chunked-1200-async-order");
