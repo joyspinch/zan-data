@@ -276,9 +276,8 @@ public partial class Select {
     public void WhereDict(DbValues v) {
         if (!this.on || v == null) { return; }
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte oq = 34; byte cq = 34;
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
-        else if (pv == DbProvider.SqlServer) { oq = 91; cq = 93; }
+        byte oq = Dialect.OpenQuoteByte(pv);
+        byte cq = Dialect.CloseQuoteByte(pv);
         int cnt = v.Count();
         for (int i = 0; i < cnt; i = i + 1) {
             string c = this.meta.Require(v.NameAt(i));
@@ -340,9 +339,8 @@ public partial class Select {
         }
         this.TrackColMention(n);
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte oq = 34; byte cq = 34;
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
-        else if (pv == DbProvider.SqlServer) { oq = 91; cq = 93; }
+        byte oq = Dialect.OpenQuoteByte(pv);
+        byte cq = Dialect.CloseQuoteByte(pv);
         int nl = n.Length;
         int need = nl + 16;
         if (this.wBuf == null || this.wLen + need > this.wBuf.Length) { this.GrowW(need); }
@@ -422,8 +420,7 @@ public partial class Select {
     public void WhereEq(string c, bool v) {
         if (!this.on) { return; }
         this.AppendWhereCmp(c, 0);
-        int pv = this.Provider();
-        if (pv == DbProvider.PostgreSQL || pv == DbProvider.OpenGauss || pv == DbProvider.Kingbase) {
+        if (Dialect.UsesStringBoolLiteral(this.Provider())) {
             this.ps.Add(v ? "true" : "false");
         } else {
             this.ps.AddInt(v ? 1 : 0);
@@ -433,8 +430,43 @@ public partial class Select {
     public void WhereNe(string c, bool v) {
         if (!this.on) { return; }
         this.AppendWhereCmp(c, 3);
-        int pv = this.Provider();
-        if (pv == DbProvider.PostgreSQL || pv == DbProvider.OpenGauss || pv == DbProvider.Kingbase) {
+        if (Dialect.UsesStringBoolLiteral(this.Provider())) {
+            this.ps.Add(v ? "true" : "false");
+        } else {
+            this.ps.AddInt(v ? 1 : 0);
+        }
+    }
+
+    // 统一零装箱条件分发口（供 CondOp 驱动及后续单入口编译器降级调用）。
+    public void WhereOp(string c, int op, int v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, op);
+        this.ps.AddInt(v);
+    }
+
+    public void WhereOp(string c, int op, long v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, op);
+        this.ps.AddLong(v);
+    }
+
+    public void WhereOp(string c, int op, double v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, op);
+        this.ps.AddDouble(v);
+    }
+
+    public void WhereOp(string c, int op, string v) {
+        if (!this.on) { return; }
+        if (op == CondOp.Like) { this.WhereLikeAny(c, v); return; }
+        this.AppendWhereCmp(c, op);
+        this.ps.Add(v);
+    }
+
+    public void WhereOp(string c, int op, bool v) {
+        if (!this.on) { return; }
+        this.AppendWhereCmp(c, op);
+        if (Dialect.UsesStringBoolLiteral(this.Provider())) {
             this.ps.Add(v ? "true" : "false");
         } else {
             this.ps.AddInt(v ? 1 : 0);
@@ -568,9 +600,8 @@ public partial class Select {
         }
         this.TrackColMention(n);
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte oq = 34; byte cq = 34;
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
-        else if (pv == DbProvider.SqlServer) { oq = 91; cq = 93; }
+        byte oq = Dialect.OpenQuoteByte(pv);
+        byte cq = Dialect.CloseQuoteByte(pv);
         int nl = n.Length;
         int need = nl + 16 + count * 3;
         if (this.wBuf == null || this.wLen + need > this.wBuf.Length) { this.GrowW(need); }
@@ -644,9 +675,8 @@ public partial class Select {
         }
         int clen = cols.Length;
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte oq = 34; byte cq = 34;
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
-        else if (pv == DbProvider.SqlServer) { oq = 91; cq = 93; }
+        byte oq = Dialect.OpenQuoteByte(pv);
+        byte cq = Dialect.CloseQuoteByte(pv);
         string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, pv == DbProvider.SqlServer);
         int savedWLen = this.wLen;
         int savedParams = this.ps.Count();
@@ -762,9 +792,8 @@ public partial class Select {
             throw new Exception(this.meta.Table + " has no column: " + col);
         }
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte oq = 34; byte cq = 34;
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
-        else if (pv == DbProvider.SqlServer) { oq = 91; cq = 93; }
+        byte oq = Dialect.OpenQuoteByte(pv);
+        byte cq = Dialect.CloseQuoteByte(pv);
         int nl = n.Length;
         int need = nl + 8;
         if (this.obBuf == null || this.obLen + need > this.obBuf.Length) { this.GrowOb(need); }
@@ -787,9 +816,8 @@ public partial class Select {
             throw new Exception(this.meta.Table + " has no column: " + col);
         }
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte oq = 34; byte cq = 34;
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
-        else if (pv == DbProvider.SqlServer) { oq = 91; cq = 93; }
+        byte oq = Dialect.OpenQuoteByte(pv);
+        byte cq = Dialect.CloseQuoteByte(pv);
         int nl = n.Length;
         int need = nl + 13;
         if (this.obBuf == null || this.obLen + need > this.obBuf.Length) { this.GrowOb(need); }
@@ -883,9 +911,8 @@ public partial class Select {
     // 单次分配 + 全内联拼装 SELECT / COL / DTO / AGG / COUNT（零中间 StringBuilder / 零跨单元 byte[] 返回）。
     private string BuildQueryCore(int mode, string customSel, bool includeOrderLimit, bool allowForUpdate, bool requireDbForLock) {
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
-        byte oq = 34; byte cq = 34;
-        if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB) { oq = 96; cq = 96; }
-        else if (pv == DbProvider.SqlServer) { oq = 91; cq = 93; }
+        byte oq = Dialect.OpenQuoteByte(pv);
+        byte cq = Dialect.CloseQuoteByte(pv);
 
         // 存在性查询只需一行。跳过若干行时保留 DISTINCT 的原投影，避免折叠成同一个常量。
         bool exists = mode == 4;
@@ -1068,12 +1095,9 @@ public partial class Select {
                 p = p + this.obLen;
             }
             p = this.WriteLimitOffset(buf, p, pv, exists ? 1 : this.limN, includeOrder && this.obLen > 0);
-            if (canLock) {
-                if (pv == DbProvider.MySQL || pv == DbProvider.MariaDB || pv == DbProvider.PostgreSQL
-                    || pv == DbProvider.Kingbase || pv == DbProvider.OpenGauss || pv == DbProvider.Oracle) {
-                    Buffer.CopyString(" FOR UPDATE", 0, buf, p, 11);
-                    p = p + 11;
-                }
+            if (canLock && Dialect.SupportsForUpdate(pv)) {
+                Buffer.CopyString(" FOR UPDATE", 0, buf, p, 11);
+                p = p + 11;
             }
         }
 

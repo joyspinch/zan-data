@@ -1,0 +1,24 @@
+using System;
+using System.Collections.Generic;
+
+namespace Zan.Data.Orm;
+
+// 可扩展数据库方言 SPI（Layer 0）：
+// 内置数据库（MySQL/PostgreSQL/SQLite/SQLServer/Oracle/Firebird/DM/OpenGauss/Kingbase/DuckDB/ClickHouse）
+// 走 Dialect 零分配快路径；新增或自定义数据库只需实现本接口并通过 Dialect.Register(providerId, dialect) 注册，
+// 即可无缝接入 QuoteIdentifier、分页、Upsert、目录探测、DDL 建表与锁语法，无需修改 ORM 内核。
+public interface IDbDialect {
+    byte OpenQuoteByte();
+    byte CloseQuoteByte();
+    string FormatLimitOffset(int limit, int offset, bool ordered, bool distinct);
+    string ConflictHead(List<string> keys, bool doNothing);
+    string Excl(string col, int mode);
+    string LastIdSql();
+    string HasTableSql();
+    string ColsSql();
+    string HasIndexSql();
+    string ColumnDdlType(int kind, bool pk, bool ident, int len);
+    bool SupportsLimitAny();
+    bool SupportsForUpdate();
+    bool UsesStringBoolLiteral();
+}

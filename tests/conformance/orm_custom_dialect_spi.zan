@@ -1,0 +1,99 @@
+using System;
+using System.Collections.Generic;
+using Zan.Data;
+using Zan.Data.Orm;
+
+class DemoCustomDialect : IDbDialect {
+    public byte OpenQuoteByte() { return 96; }
+    public byte CloseQuoteByte() { return 96; }
+    public string FormatLimitOffset(int limit, int offset, bool ordered, bool distinct) {
+        if (limit >= 0 && offset > 0) {
+            return " LIMIT " + Convert.ToString(offset) + ", " + Convert.ToString(limit);
+        }
+        if (limit >= 0) { return " LIMIT " + Convert.ToString(limit); }
+        return "";
+    }
+    public string ConflictHead(List<string> keys, bool doNothing) {
+        return doNothing ? " ON CONFLICT IGNORE" : " ON CONFLICT REPLACE";
+    }
+    public string Excl(string col, int mode) { return "`" + col + "` = excluded.`" + col + "`"; }
+    public string LastIdSql() { return "SELECT custom_last_id()"; }
+    public string HasTableSql() { return "SELECT COUNT(*) FROM custom_tables WHERE name = ?"; }
+    public string ColsSql() { return "SELECT col FROM custom_cols WHERE tbl = ?"; }
+    public string HasIndexSql() { return "SELECT COUNT(*) FROM custom_idx WHERE name = ?"; }
+    public string ColumnDdlType(int kind, bool pk, bool ident, int len) {
+        if (kind == 4) { return pk ? "INT64 PRIMARY KEY" : "INT64"; }
+        return "";
+    }
+    public bool SupportsLimitAny() { return true; }
+    public bool SupportsForUpdate() { return false; }
+    public bool UsesStringBoolLiteral() { return true; }
+}
+
+class CustomProviderExec : IDbExecutor {
+    private int pv;
+    public CustomProviderExec(int provider) { this.pv = provider; }
+    public int GetProvider() { return this.pv; }
+    public DbResult Query(string sql) { return new DbResult(); }
+    public DbResult Query(string sql, DbParams p) { return new DbResult(); }
+    public async DbResult QueryAsync(string sql) { return new DbResult(); }
+    public async DbResult QueryAsync(string sql, DbParams p) { return new DbResult(); }
+    public int Execute(string sql) { return 0; }
+    public int Execute(string sql, DbParams p) { return 0; }
+    public async int ExecuteAsync(string sql) { return 0; }
+    public async int ExecuteAsync(string sql, DbParams p) { return 0; }
+    public string ExecuteScalar(string sql) { return ""; }
+    public string ExecuteScalar(string sql, DbParams p) { return ""; }
+    public async string ExecuteScalarAsync(string sql) { return ""; }
+    public async string ExecuteScalarAsync(string sql, DbParams p) { return ""; }
+}
+
+[Table("items")]
+class SampleItem {
+    [Column(IsPrimary = true, IsIdentity = true)]
+    public int id;
+    public string name;
+    public bool active;
+}
+
+class Program {
+    static void Require(bool ok, string msg) {
+        if (!ok) {
+            Console.ErrorWriteLine("FAIL: " + msg);
+            Environment.Exit(1);
+        }
+    }
+
+    static void Main() {
+        int customPv = 9001;
+        Dialect.Register(customPv, new DemoCustomDialect());
+        try {
+            Require(Dialect.QuoteIdentifier(customPv, "order") == "`order`", "custom quote");
+            Require(Dialect.SupportsLimitAny(customPv), "custom limit any");
+            Require(!Dialect.SupportsForUpdate(customPv), "custom no for update");
+            Require(Dialect.UsesStringBoolLiteral(customPv), "custom bool literal");
+            Require(Dialect.Ty(customPv, 4, true, false, 0) == "INT64 PRIMARY KEY", "custom ddl type");
+            Require(Dialect.HasIndexSql(customPv) == "SELECT COUNT(*) FROM custom_idx WHERE name = ?", "custom index sql");
+
+            CustomProviderExec exec = new CustomProviderExec(customPv);
+            Require(Dialect.LastIdSql(exec) == "SELECT custom_last_id()", "custom last id sql");
+            Require(Dialect.HasTableSql(exec) == "SELECT COUNT(*) FROM custom_tables WHERE name = ?", "custom has table sql");
+
+            Meta m = Meta.For<SampleItem>();
+            Select sel = Select.Create(exec, m);
+            sel.WhereOp("id", CondOp.Ge, 10);
+            sel.WhereOp("active", CondOp.Eq, true);
+            sel.Page(2, 20);
+            sel.ForUpdate();
+            string sql = sel.BuildSelect();
+            Require(sql.IndexOf("t.`id` >= ?") >= 0, "WhereOp Ge sql: " + sql);
+            Require(sql.IndexOf("t.`active` = ?") >= 0, "WhereOp bool sql: " + sql);
+            Require(sql.IndexOf("LIMIT 20, 20") >= 0, "custom pagination sql: " + sql);
+            Require(sql.IndexOf("FOR UPDATE") < 0, "custom dialect skips FOR UPDATE: " + sql);
+            Require(sel.Params().TextAt(1) == "true", "custom dialect string bool param");
+        } finally {
+            Dialect.Unregister(customPv);
+        }
+        Console.WriteLine("OK: orm_custom_dialect_spi");
+    }
+}

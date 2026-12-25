@@ -1,0 +1,16 @@
+using System;
+
+namespace Zan.Data.Orm;
+
+// 统一条件操作符常量，供动态条件构造与编译期字段降级统一分发使用（零装箱）。
+public class CondOp {
+    public const int Eq = 0;
+    public const int Ge = 1;
+    public const int Le = 2;
+    public const int Ne = 3;
+    public const int Gt = 4;
+    public const int Lt = 5;
+    public const int Like = 6;
+    public const int IsNull = 7;
+    public const int IsNotNull = 8;
+}

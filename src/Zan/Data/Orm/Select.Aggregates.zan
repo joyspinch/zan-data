@@ -62,6 +62,15 @@ public partial class Select {
 
     private int WriteLimitOffset(byte[] buf, int p, int pv, int limit, bool ordered) {
         if (limit >= 0 || this.offN >= 0) {
+            string customLo = Dialect.FormatCustomLimitOffset(pv, limit, this.offN, ordered, this.distinct);
+            if (customLo != null) {
+                int cl = customLo.Length;
+                if (cl > 0) {
+                    Buffer.CopyString(customLo, 0, buf, p, cl);
+                    p = p + cl;
+                }
+                return p;
+            }
             if (pv == DbProvider.SqlServer || pv == DbProvider.Oracle) {
                 int off = this.offN < 0 ? 0 : this.offN;
                 if (!ordered) {
@@ -375,11 +384,7 @@ public partial class Select {
 
     // 通用 ODBC 和非标准分页引擎保留计数路径，不假定接受 LIMIT 语法。
     private bool CanLimitAny() {
-        int pv = this.RequireDb().GetProvider();
-        return pv == DbProvider.SQLite || pv == DbProvider.MySQL || pv == DbProvider.MariaDB
-            || pv == DbProvider.PostgreSQL || pv == DbProvider.Kingbase || pv == DbProvider.OpenGauss
-            || pv == DbProvider.SqlServer || pv == DbProvider.Oracle || pv == DbProvider.DuckDB
-            || pv == DbProvider.ClickHouse;
+        return Dialect.SupportsLimitAny(this.RequireDb().GetProvider());
     }
 
     private string BuildAny() {
