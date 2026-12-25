@@ -401,10 +401,14 @@ internal class TdsValue {
         return buf.ToStr(start, slen - start);
     }
 
+    private static readonly string[] HexDigits = new string[] {
+        "0", "1", "2", "3", "4", "5", "6", "7",
+        "8", "9", "a", "b", "c", "d", "e", "f"
+    };
+
     // 把 0-15 的数值渲染为单个十六进制字符。
     public static string Digit(int v) {
-        string hex = "0123456789abcdef";
-        return hex.Substring(v & 15, 1);
+        return TdsValue.HexDigits[v & 15];
     }
 
     // 渲染带 <paramref name="scale"/> 位隐式
