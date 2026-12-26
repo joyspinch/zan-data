@@ -1,9 +1,12 @@
 using System;
 using System.Diagnostics;
+using System.Threading;
 
 namespace Zan.Data;
 
 // SQL 执行耗时与链路追踪上报槽点，打通 OpenTelemetry 数据库遥测规范与慢查询治理。
+// 热路径（Enabled / BeginSpan 无活动链路 / Report 无回调或未达慢查询阈值）全部采用原子位掩码无锁快路径，
+// 消除每次 SQL 查询触发的两次全局监视器锁竞争与重复时钟除法。
 public class DbTrace {
     private static object stateLock = new object();
     public static SqlTraceSink sink = null;
@@ -12,20 +15,40 @@ public class DbTrace {
     public static bool activityTracing = true;
     public static string dbSystemName = "sql";
 
+    // 位掩码：bit0 = sink != null，bit1 = slowSink != null，bit2 = activityTracing（默认开启=4）。
+    private static long enabledMask = 4L;
+    private static long slowThresholdUsAtomic = 500000L;
+
+    private static void PublishMaskLocked() {
+        long m = 0L;
+        if (DbTrace.sink != null) { m = m | 1L; }
+        if (DbTrace.slowSink != null) { m = m | 2L; }
+        if (DbTrace.activityTracing) { m = m | 4L; }
+        Atomic.Store(ref DbTrace.enabledMask, m, MemoryOrder.Release);
+    }
+
     // 配置耗时 SQL 语句接收回调；传入 null 停止追踪。
     public static void Sink(SqlTraceSink fn) {
-        lock (DbTrace.stateLock) { DbTrace.sink = fn; }
+        lock (DbTrace.stateLock) {
+            DbTrace.sink = fn;
+            DbTrace.PublishMaskLocked();
+        }
     }
 
     // 配置慢查询告警接收回调。
     public static void OnSlowQuery(SqlTraceSink fn) {
-        lock (DbTrace.stateLock) { DbTrace.slowSink = fn; }
+        lock (DbTrace.stateLock) {
+            DbTrace.slowSink = fn;
+            DbTrace.PublishMaskLocked();
+        }
     }
 
     // 设置慢查询阈值（毫秒）。
     public static void SetSlowQueryThresholdMs(int ms) {
         lock (DbTrace.stateLock) {
-            DbTrace.slowThresholdUs = ms > 0 ? (long)ms * 1000L : 500000L;
+            long thresh = ms > 0 ? (long)ms * 1000L : 500000L;
+            DbTrace.slowThresholdUs = thresh;
+            Atomic.Store(ref DbTrace.slowThresholdUsAtomic, thresh, MemoryOrder.Release);
         }
     }
 
@@ -38,32 +61,31 @@ public class DbTrace {
 
     // 是否开启自动 Activity 分布式链路追踪。
     public static void EnableActivityTracing(bool on) {
-        lock (DbTrace.stateLock) { DbTrace.activityTracing = on; }
-    }
-
-    public static bool Enabled() {
         lock (DbTrace.stateLock) {
-            return DbTrace.sink != null || DbTrace.slowSink != null || DbTrace.activityTracing;
+            DbTrace.activityTracing = on;
+            DbTrace.PublishMaskLocked();
         }
     }
 
+    public static bool Enabled() {
+        return Atomic.Load(ref DbTrace.enabledMask, MemoryOrder.Acquire) != 0L;
+    }
+
     public static long NowUs() {
-        long freq = Stopwatch.Frequency();
-        long perUs = freq / 1000000;
-        if (perUs < 1) { perUs = 1; }
-        return Stopwatch.NowTicks() / perUs;
+        return Stopwatch.GetMicroseconds();
     }
 
     // 开启一次 SQL 操作，若当前存在链路且开启追踪则返回对应 Activity。
     public static Activity BeginSpan(string sql) {
-        bool traceOn = false;
+        if ((Atomic.Load(ref DbTrace.enabledMask, MemoryOrder.Acquire) & 4L) == 0L) {
+            return null;
+        }
+        if (Activity.Current == null) { return null; }
         string sysName = "sql";
         lock (DbTrace.stateLock) {
-            traceOn = DbTrace.activityTracing;
+            if (!DbTrace.activityTracing) { return null; }
             sysName = DbTrace.dbSystemName;
         }
-        if (!traceOn) { return null; }
-        if (Activity.Current == null) { return null; }
         Activity span = Activity.Start("db.query");
         span.SetTag("db.system", sysName);
         if (sql != null) {
@@ -74,16 +96,25 @@ public class DbTrace {
 
     // 完成 SQL 上报与链路 Span 归档。
     public static void Report(string sql, long startUs, Activity span) {
+        long mask = Atomic.Load(ref DbTrace.enabledMask, MemoryOrder.Acquire);
+        // 无 span 且未配置任何 SQL/慢查询回调时，直接无锁返回，免去时钟读取与全局锁。
+        if (span == null && (mask & 3L) == 0L) { return; }
+
         long us = DbTrace.NowUs() - startUs;
         if (us < 0) { us = 0; }
 
+        long thresh = Atomic.Load(ref DbTrace.slowThresholdUsAtomic, MemoryOrder.Acquire);
+        // 仅注册慢查询告警且本次未达阈值、无 span 时，同样走 100% 无锁快路径。
+        if (span == null && (mask & 1L) == 0L && us < thresh) { return; }
+
         SqlTraceSink curSink = null;
         SqlTraceSink curSlow = null;
-        long thresh = 500000L;
-        lock (DbTrace.stateLock) {
-            curSink = DbTrace.sink;
-            curSlow = DbTrace.slowSink;
-            thresh = DbTrace.slowThresholdUs;
+        if ((mask & 3L) != 0L) {
+            lock (DbTrace.stateLock) {
+                curSink = DbTrace.sink;
+                curSlow = DbTrace.slowSink;
+                thresh = DbTrace.slowThresholdUs;
+            }
         }
 
         if (span != null) {
