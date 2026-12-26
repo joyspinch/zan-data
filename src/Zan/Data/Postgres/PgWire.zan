@@ -272,6 +272,23 @@ public class PgWire {
         return out1;
     }
 
+    // 从 ErrorResponse('E') 提取 5 字节 SQLSTATE（字段代码 'C'=67）。
+    internal static string extractSqlState(byte[] pay, int len) {
+        if (pay == null || len <= 0) { return ""; }
+        if (len > pay.Length) { len = pay.Length; }
+        int p = 0;
+        while (p < len) {
+            int code = pay[p] & 255;
+            p = p + 1;
+            if (code == 0) { break; }
+            int vs = p;
+            while (p < len && (pay[p] & 255) != 0) { p = p + 1; }
+            if (code == 67) { return PgWire.BytesToStr(pay, vs, p - vs); }  // 'C' SQLSTATE
+            p = p + 1;
+        }
+        return "";
+    }
+
     // 解析 CommandComplete('C') 标签的受影响行数：
     // "UPDATE 3"/"INSERT 0 1"/"DELETE 5" 取末尾整数；无数字标签
     // （CREATE TABLE/BEGIN 等）返回 0。

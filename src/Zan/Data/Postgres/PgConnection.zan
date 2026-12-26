@@ -75,6 +75,19 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     Queue<AsyncGate> waiters;
     byte[] hdrBuf;
     IoPipe readPipe;
+    // 连接级命名预编译语句缓存（原始 SQL -> 服务端语句名 "z1","z2"...）
+    // 命中时跳过 ToDollarParams 与 Parse 帧，直接发 Bind+Describe+Execute+Sync。
+    // PgBouncer transaction pooling 等无状态代理场景可设 stmtCacheEnabled = false。
+    Dictionary<string, string> stmtBySql;
+    Queue<string> stmtOrder;
+    int nextStmtSeq;
+    bool sawParseComplete;
+    string lastSqlState;
+    string pendingStmtSql;
+    string pendingStmtName;
+    bool pendingStmtHit;
+    public bool stmtCacheEnabled = true;
+    public int maxStmtCache = 64;
 
     internal bool HasAsyncTls() {
         return this.tls != null && this.syncTls == null;
@@ -173,6 +186,19 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         this.syncLock = new object();
         this.hdrBuf = new byte[6];
         this.readPipe = null;
+        this.stmtBySql = new Dictionary<string, string>();
+        this.stmtOrder = new Queue<string>();
+        this.nextStmtSeq = 1;
+        this.sawParseComplete = false;
+        this.lastSqlState = "";
+        this.pendingStmtSql = "";
+        this.pendingStmtName = "";
+        this.pendingStmtHit = false;
+    }
+
+    public void ClearStmtCache() {
+        this.stmtBySql = new Dictionary<string, string>();
+        this.stmtOrder = new Queue<string>();
     }
 
     internal void DisposeReadPipe() {

@@ -52,7 +52,10 @@ public partial class PgConnection : IDbConnection {
                 this.lastCommandTag = tag;
                 this.lastAffected = PgWire.parseCommandTag(tag);
             }
+        } else if (t == 49) {  // '1' ParseComplete
+            this.sawParseComplete = true;
         } else if (t == 69) {  // 'E' ErrorResponse
+            this.lastSqlState = PgWire.extractSqlState(pay, plen);
             this.lastError = PgWire.formatError(pay, plen);
             this.hadError = true;
         }
@@ -62,6 +65,8 @@ public partial class PgConnection : IDbConnection {
         DbResult result = new DbResult();
         List<int> colOids = new List<int>();
         this.hadError = false;
+        this.sawParseComplete = false;
+        this.lastSqlState = "";
         this.lastCommandTag = "";
         while (true) {
             byte[] pay = this.recvMessageSync();
@@ -85,6 +90,8 @@ public partial class PgConnection : IDbConnection {
         DbResult result = new DbResult();
         List<int> colOids = new List<int>();
         this.hadError = false;
+        this.sawParseComplete = false;
+        this.lastSqlState = "";
         this.lastCommandTag = "";
         while (true) {
             byte[] pay = await this.recvMessageAsync();
@@ -139,8 +146,9 @@ public partial class PgConnection : IDbConnection {
         if (!this.connected) { this.lastError = "not connected"; return -1; }
         this.lastError = "";
         this.lastAffected = 0;
-        if (!this.sendExtendedSync(PgWire.ToDollarParams(sql), prms)) { return -1; }
+        if (!this.sendExtendedSync(sql, prms)) { return -1; }
         this.readResultsSync();
+        this.finishExtendedStmtCache();
         return this.hadError ? -1 : this.lastAffected;
     }
 
@@ -149,8 +157,10 @@ public partial class PgConnection : IDbConnection {
         if (!this.connected) { this.lastError = "not connected"; return new DbResult(); }
         this.lastError = "";
         this.lastAffected = 0;
-        if (!this.sendExtendedSync(PgWire.ToDollarParams(sql), prms)) { return new DbResult(); }
-        return this.readResultsSync();
+        if (!this.sendExtendedSync(sql, prms)) { return new DbResult(); }
+        DbResult r = this.readResultsSync();
+        this.finishExtendedStmtCache();
+        return r;
     }
 
     public string ExecuteScalar(string sql, DbParams prms) {
@@ -158,16 +168,53 @@ public partial class PgConnection : IDbConnection {
         return result.RowCount() > 0 ? result.GetString(0, 0) : "";
     }
 
-    // 将扩展查询 5 帧（Parse/Bind/Describe/Execute/Sync）打包为单一连续缓冲，
-    // 一次 send/TLS 记录发出，消除 5 次系统调用与 Linux Nagle/Delayed-ACK 延迟。
-    bool buildExtendedBatch(string dollarSql, DbParams prms) {
+    // 将扩展查询打包为单一连续缓冲一次 send/TLS 记录发出：
+    // - 命中连接级命名预编译缓存时：跳过 ToDollarParams 与 Parse 帧，仅发 Bind+Describe+Execute+Sync。
+    // - 未命中时：按需在队首附带 Close('S', oldName) 淘汰最旧条目，随后发 Parse(stmtName)+Bind+Describe+Execute+Sync。
+    bool buildExtendedBatch(string sql, DbParams prms) {
+        this.pendingStmtSql = "";
+        this.pendingStmtName = "";
+        this.pendingStmtHit = false;
         List<string> vals = new List<string>();
         int n = prms != null ? prms.Count() : 0;
         if (n > 65535) {
             this.lastError = "too many parameters for PostgreSQL Bind";
             return false;
         }
-        long bindPayL = 10L;
+        string stmtName = "";
+        string evictName = "";
+        string dollarSql = "";
+        bool sendParse = true;
+        bool canCache = this.stmtCacheEnabled && this.maxStmtCache > 0 && sql.Length > 0 && sql.Length <= 8192;
+        if (canCache) {
+            string cachedName = "";
+            if (this.stmtBySql.TryGetValue(sql, out cachedName)) {
+                stmtName = cachedName;
+                sendParse = false;
+                this.pendingStmtSql = sql;
+                this.pendingStmtName = cachedName;
+                this.pendingStmtHit = true;
+            } else {
+                while (this.stmtBySql.Count >= this.maxStmtCache && this.stmtOrder.Count() > 0) {
+                    string oldSql = this.stmtOrder.Dequeue();
+                    string oldName = "";
+                    if (this.stmtBySql.TryGetValue(oldSql, out oldName)) {
+                        this.stmtBySql.Remove(oldSql);
+                        evictName = oldName;
+                        break;
+                    }
+                }
+                stmtName = "z" + Convert.ToString(this.nextStmtSeq);
+                this.nextStmtSeq = this.nextStmtSeq + 1;
+                dollarSql = PgWire.ToDollarParams(sql);
+                this.pendingStmtSql = sql;
+                this.pendingStmtName = stmtName;
+                this.pendingStmtHit = false;
+            }
+        } else {
+            dollarSql = PgWire.ToDollarParams(sql);
+        }
+        long bindPayL = 10L + (long)stmtName.Length;
         for (int i = 0; i < n; i = i + 1) {
             bool isNull = prms.IsNull(i);
             string t = isNull ? "" : prms.AsText(i);
@@ -178,23 +225,38 @@ public partial class PgConnection : IDbConnection {
                 return false;
             }
         }
-        long totalL = 36L + (long)dollarSql.Length + bindPayL;
+        long totalL = 27L + bindPayL;
+        if (sendParse) {
+            totalL = totalL + 9L + (long)stmtName.Length + (long)dollarSql.Length;
+        }
+        if (evictName.Length > 0) {
+            totalL = totalL + 7L + (long)evictName.Length;
+        }
         if (totalL > 2147483500L) {
             this.lastError = "PostgreSQL Bind payload too large";
             return false;
         }
         this.begin((int)totalL);
-        // 1. Parse ('P')
-        this.put8(80);
-        this.put32(8 + dollarSql.Length);
-        this.putCstr("");
-        this.putCstr(dollarSql);
-        this.put16(0);
+        // 0. 可选 Close('C', 'S', evictName)：与后续帧同包发出，零额外 RTT
+        if (evictName.Length > 0) {
+            this.put8(67);  // 'C'
+            this.put32(6 + evictName.Length);
+            this.put8(83);  // 'S'
+            this.putCstr(evictName);
+        }
+        // 1. Parse ('P')：仅未命中或未启用缓存时发送
+        if (sendParse) {
+            this.put8(80);
+            this.put32(8 + stmtName.Length + dollarSql.Length);
+            this.putCstr(stmtName);
+            this.putCstr(dollarSql);
+            this.put16(0);
+        }
         // 2. Bind ('B')
         this.put8(66);
         this.put32((int)bindPayL + 4);
         this.putCstr("");
-        this.putCstr("");
+        this.putCstr(stmtName);
         this.put16(1);
         this.put16(0);  // 全参数文本格式
         this.put16(n);
@@ -224,8 +286,39 @@ public partial class PgConnection : IDbConnection {
         return true;
     }
 
-    bool sendExtendedSync(string dollarSql, DbParams prms) {
-        if (!this.buildExtendedBatch(dollarSql, prms)) { return false; }
+    void finishExtendedStmtCache() {
+        string pSql = this.pendingStmtSql;
+        string pName = this.pendingStmtName;
+        bool pHit = this.pendingStmtHit;
+        this.pendingStmtSql = "";
+        this.pendingStmtName = "";
+        this.pendingStmtHit = false;
+        if (pName.Length == 0) { return; }
+        if (!this.connected) {
+            this.ClearStmtCache();
+            return;
+        }
+        if (pHit) {
+            if (this.hadError) {
+                if (this.lastSqlState == "26000") {
+                    // 服务端预编译语句丢失（如 DEALLOCATE ALL / 代理切换后端）
+                    this.ClearStmtCache();
+                } else if (this.lastSqlState == "0A000") {
+                    // DDL 导致缓存执行计划失效（cached plan must not change result type）
+                    this.stmtBySql.Remove(pSql);
+                }
+            }
+        } else {
+            // 只要服务端返回 ParseComplete('1') 即表明语句已注册，入缓存避免后续泄漏
+            if (this.sawParseComplete) {
+                this.stmtBySql[pSql] = pName;
+                this.stmtOrder.Enqueue(pSql);
+            }
+        }
+    }
+
+    bool sendExtendedSync(string sql, DbParams prms) {
+        if (!this.buildExtendedBatch(sql, prms)) { return false; }
         if (this.sendRawSync(this.bb, this.bp) <= 0) { this.die("cannot send extended query"); return false; }
         return true;
     }
@@ -233,6 +326,7 @@ public partial class PgConnection : IDbConnection {
     void die(string why) {
         this.lastError = why;
         this.connected = false;
+        this.ClearStmtCache();
     }
 
     async DbResult runSimpleAsync(string sql, string sendErr) {
@@ -261,8 +355,9 @@ public partial class PgConnection : IDbConnection {
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            if (!await this.sendExtendedAsync(PgWire.ToDollarParams(sql), prms)) { this.fail(); }
+            if (!await this.sendExtendedAsync(sql, prms)) { this.fail(); }
             DbResult r = await this.readResultsAsync();
+            this.finishExtendedStmtCache();
             if (this.hadError) { this.fail(); }
             return r;
         } finally { this.ReleaseLock(); }
@@ -300,15 +395,16 @@ public partial class PgConnection : IDbConnection {
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            if (!await this.sendExtendedAsync(PgWire.ToDollarParams(sql), prms)) { this.fail(); }
+            if (!await this.sendExtendedAsync(sql, prms)) { this.fail(); }
             await this.readResultsAsync();
+            this.finishExtendedStmtCache();
             if (this.hadError) { this.fail(); }
             return this.lastAffected;
         } finally { this.ReleaseLock(); }
     }
 
-    async bool sendExtendedAsync(string dollarSql, DbParams prms) {
-        if (!this.buildExtendedBatch(dollarSql, prms)) { return false; }
+    async bool sendExtendedAsync(string sql, DbParams prms) {
+        if (!this.buildExtendedBatch(sql, prms)) { return false; }
         if (await this.sendRawAsync(this.bb, this.bp) <= 0) { this.die("cannot send extended query"); return false; }
         return true;
     }
@@ -382,6 +478,7 @@ public partial class PgConnection : IDbConnection {
     public void Close() {
         bool wasConnected = this.connected;
         this.connected = false;
+        this.ClearStmtCache();
         this.DisposeReadPipe();
         nint s = this.sock;
         TlsStream t = this.tls;
