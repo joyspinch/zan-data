@@ -33,6 +33,9 @@ public class DbResult {
     // 设置列数。
     public void SetColumnCount(int count) {
         this.columnCount = count >= 0 ? count : 0;
+        if (this.columnCount > 0 && this.columnNames.Count == 0) {
+            this.columnNames.Reserve(this.columnCount);
+        }
     }
 
     // 添加一个列名。

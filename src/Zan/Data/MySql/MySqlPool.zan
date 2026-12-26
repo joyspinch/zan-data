@@ -37,8 +37,26 @@ public class MySqlPool : IDisposable {
                                                      this.password, this.useTls);
     }
 
+    // 同步借出空闲连接快路径：避免热路径分配实例委托与挂起协程。
+    private MySqlConnection TryAcquireFast() {
+        while (true) {
+            MySqlConnection c = this.core.TakeIdle();
+            if (c == null) { return null; }
+            try {
+                if (c.IsConnected()) { return c; }
+            } catch {
+                try { c.Close(); } catch { }
+                this.core.Drop(c);
+                throw;
+            }
+            try { c.Close(); } finally { this.core.Drop(c); }
+        }
+    }
+
     // 借出连接：复用空闲连接或扩容新建，达上限时挂起等待直到归还或超时返回 null；池关闭返回 null。
     public async MySqlConnection AcquireAsync() {
+        MySqlConnection fast = this.TryAcquireFast();
+        if (fast != null) { return fast; }
         PoolOpenAsync<MySqlConnection> open = this.OpenOne;
         Predicate<MySqlConnection> connected = MySqlPool.IsUsable;
         Action<MySqlConnection> close = MySqlPool.CloseConnection;
@@ -69,7 +87,12 @@ public class MySqlPool : IDisposable {
 
     // 将连接归还连接池；未收尾事务的可用连接转入异步回滚清理后再回池，损坏连接直接关闭丢弃。
     public void Release(MySqlConnection c) {
-        if (c == null || !this.core.RemoveBorrowed(c)) { return; }
+        if (c == null) { return; }
+        if (!c.inTxn && c.IsConnected()) {
+            if (!this.core.Pool(c)) { c.Close(); }
+            return;
+        }
+        if (!this.core.RemoveBorrowed(c)) { return; }
         if (c.inTxn && !this.core.IsClosed() && c.IsConnected()) {
             this.core.TrackCleanup(Task.Spawn(this.Cleanup(c)));
             return;

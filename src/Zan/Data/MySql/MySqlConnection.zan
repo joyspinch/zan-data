@@ -80,6 +80,16 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         return this.txBuf;
     }
 
+    private bool TryAcquireLockSync() {
+        lock (this.syncLock) {
+            if (!this.busy) {
+                this.busy = true;
+                return true;
+            }
+            return false;
+        }
+    }
+
     private async bool AcquireLock() {
         AsyncGate g = null;
         lock (this.syncLock) {
@@ -116,14 +126,15 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     }
 
     private void ReleaseLock() {
+        AsyncGate g = null;
         lock (this.syncLock) {
             if (this.waiters != null && this.waiters.Count() > 0) {
-                AsyncGate g = this.waiters.Dequeue();
-                g.Signal();
+                g = this.waiters.Dequeue();
             } else {
                 this.busy = false;
             }
         }
+        if (g != null) { g.Signal(); }
     }
 
     private void DisposeReadPipe() {
@@ -166,14 +177,20 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
             }
             int cap = pipe.ContiguousWritable();
             if (cap <= 0) { return got; }
-            int n = await Socket.RecvPtrAsync(this.sock, pipe.WritePtr(), cap);
+            long raw = Socket.ReactorRecvPtr(this.sock, pipe.WritePtr(), (long)cap, 0);
+            int n = 0;
+            if (raw > 0) {
+                n = (int)raw;
+            } else if (raw == -1) {
+                n = await Socket.RecvPtrAsync(this.sock, pipe.WritePtr(), cap);
+            }
             if (n <= 0) { return got; }
             pipe.AdvanceWriter(n);
         }
         return got;
     }
 
-    // 同步快路径：当完整单分片 MySQL 数据包已在 readPipe 中时，零协程帧、零堆分配直接取出。
+    // 同步快路径：当完整单分片 MySQL 数据包已在 readPipe（或内核读缓冲）中时，零协程帧、零堆分配直接取出。
     // status: 1 = 成功, 0 = 需回退异步 readPacket()（TLS/缓冲不足/多分片包）。
     internal byte[] tryReadPacketFromPipe(out int status) {
         status = 0;
@@ -181,13 +198,33 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         IoPipe pipe = this.readPipe;
         if (pipe == null) { return null; }
         int avail = pipe.ReadableBytes();
-        if (avail < 4) { return null; }
+        if (avail < 4) {
+            int cap = pipe.ContiguousWritable();
+            if (cap > 0) {
+                long raw = Socket.ReactorRecvPtr(this.sock, pipe.WritePtr(), (long)cap, 0);
+                if (raw > 0) {
+                    pipe.AdvanceWriter((int)raw);
+                    avail = pipe.ReadableBytes();
+                }
+            }
+            if (avail < 4) { return null; }
+        }
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[5]; this.hdrBuf = hdr; }
         pipe.Peek(0, hdr, 0, 4);
         int len = (hdr[0] & 255) | ((hdr[1] & 255) << 8) | ((hdr[2] & 255) << 16);
         if (len >= MySqlPacketBounds.MaxChunkBytes) { return null; }
-        if (avail - 4 < len) { return null; }
+        if (avail - 4 < len) {
+            int cap = pipe.ContiguousWritable();
+            if (cap > 0) {
+                long raw = Socket.ReactorRecvPtr(this.sock, pipe.WritePtr(), (long)cap, 0);
+                if (raw > 0) {
+                    pipe.AdvanceWriter((int)raw);
+                    avail = pipe.ReadableBytes();
+                }
+            }
+            if (avail - 4 < len) { return null; }
+        }
         this.lastSeq = hdr[3] & 255;
         pipe.AdvanceReader(4);
         byte[] buf = this.ensurePayBuf(len);
@@ -295,17 +332,75 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         }
     }
 
-    internal async int SendRawPacketBytesAsync(byte[] buf, int totalBytes) {
-        if (this.tls != null) {
-            return await this.tls.SendBytesAsync(buf, 0, totalBytes);
+    // 同步非阻塞发送快路径：全发完返回 totalBytes，遇 EAGAIN 返回已发偏移，致命错误返回 -1。
+    internal int trySendPtrSync(nint ptr, int totalBytes) {
+        if (totalBytes <= 0) { return 0; }
+        TlsStream stream = this.tls;
+        if (stream != null) {
+            long raw = stream.TrySendViewSyncRaw(new StringView(ptr, totalBytes));
+            if (raw == (long)totalBytes) { return totalBytes; }
+            if (raw <= -2L) { return (int)(-raw - 2L); }
+            return -1;
         }
         int off = 0;
         while (off < totalBytes) {
-            int sent = await Socket.SendBytesAsync(this.sock, buf, off, totalBytes - off);
+            int sent = (int)Socket.ReactorSendPtr(this.sock, ptr + (nint)off, (long)(totalBytes - off), 0);
+            if (sent > 0) {
+                off = off + sent;
+            } else if (sent == -1) {
+                return off;
+            } else {
+                return -1;
+            }
+        }
+        return off;
+    }
+
+    internal async int sendPtrRemainderAsync(nint ptr, int off, int totalBytes) {
+        while (off < totalBytes) {
+            int rem = totalBytes - off;
+            int sent = this.tls != null
+                ? await this.tls.SendViewAsync(new StringView(ptr + (nint)off, rem))
+                : await Socket.SendPtrAsync(this.sock, ptr + (nint)off, rem);
             if (sent <= 0) { return -1; }
             off = off + sent;
         }
         return totalBytes;
+    }
+
+    internal int trySendComQuerySync(string sql, out int totalBytes) {
+        int slen = sql.Length;
+        int qlen = slen + 1;
+        byte[] qbuf = this.ensureTxBuf(qlen + 5);
+        qbuf[0] = (byte)(qlen & 255);
+        qbuf[1] = (byte)((qlen >> 8) & 255);
+        qbuf[2] = (byte)((qlen >> 16) & 255);
+        qbuf[3] = (byte)0;
+        qbuf[4] = (byte)3;
+        if (slen > 0) {
+            NativeMemory.PutString((nint)qbuf + (nint)5, 0, sql, slen);
+        }
+        totalBytes = qlen + 4;
+        return this.trySendPtrSync((nint)qbuf, totalBytes);
+    }
+
+    internal int trySendStmtExecuteSync(int stmtId, DbParams prms, int maxExec, out int totalBytes) {
+        byte[] ebuf = this.ensureTxBuf(maxExec + 5);
+        int elen = MySqlWire.WriteStmtExecutePayloadInto(ebuf, 4, stmtId, prms);
+        ebuf[0] = (byte)(elen & 255);
+        ebuf[1] = (byte)((elen >> 8) & 255);
+        ebuf[2] = (byte)((elen >> 16) & 255);
+        ebuf[3] = (byte)0;
+        totalBytes = elen + 4;
+        return this.trySendPtrSync((nint)ebuf, totalBytes);
+    }
+
+    internal async int SendRawPacketBytesAsync(byte[] buf, int totalBytes) {
+        if (totalBytes <= 0) { return 0; }
+        nint ptr = (nint)buf;
+        int sent = this.trySendPtrSync(ptr, totalBytes);
+        if (sent == totalBytes || sent < 0) { return sent; }
+        return await this.sendPtrRemainderAsync(ptr, sent, totalBytes);
     }
 
     internal async int writePacket(string payload, int len, int seq) {

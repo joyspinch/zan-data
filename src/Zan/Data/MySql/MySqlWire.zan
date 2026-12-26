@@ -288,9 +288,8 @@ public class MySqlWire {
         return pay;
     }
 
-    // 构造 COM_STMT_EXECUTE (0x17) 二进制参数化负载（async 与 sync 共享，超 2GiB 返回 null）。
-    internal static byte[] BuildStmtExecutePayload(int stmtId, DbParams prms, out int outLen) {
-        outLen = 0;
+    // 计算 COM_STMT_EXECUTE (0x17) 负载最大所需字节数（超 2GiB 返回 -1）。
+    internal static int CalcStmtExecutePayloadMaxLen(DbParams prms) {
         int n = prms != null ? prms.Count() : 0;
         int bitmapLen = (n + 7) / 8;
         long totalL = 10L;
@@ -300,21 +299,30 @@ public class MySqlWire {
                 if (prms.KindAt(i) == DbParams.KindInt) { totalL = totalL + 8L; }
                 else if (!prms.IsNull(i)) { totalL = totalL + 9L + (long)prms.AsText(i).Length; }
                 if (totalL > 2147483600L) {
-                    return null;
+                    return -1;
                 }
             }
         }
-        int total = (int)totalL;
-        byte[] pay = new byte[total + 1];
-        pay[0] = (byte)23;
-        pay[1] = (byte)(stmtId & 255);
-        pay[2] = (byte)((stmtId >> 8) & 255);
-        pay[3] = (byte)((stmtId >> 16) & 255);
-        pay[4] = (byte)((stmtId >> 24) & 255);
-        pay[5] = (byte)0;
-        pay[6] = (byte)1; pay[7] = (byte)0; pay[8] = (byte)0; pay[9] = (byte)0;
-        int q = 10;
+        return (int)totalL;
+    }
+
+    // 直接向目标缓冲 start 处写入 COM_STMT_EXECUTE (0x17) 载荷并返回实际写入字节数（零额外数组分配）。
+    internal static int WriteStmtExecutePayloadInto(byte[] pay, int start, int stmtId, DbParams prms) {
+        int n = prms != null ? prms.Count() : 0;
+        int bitmapLen = (n + 7) / 8;
+        pay[start] = (byte)23;
+        pay[start + 1] = (byte)(stmtId & 255);
+        pay[start + 2] = (byte)((stmtId >> 8) & 255);
+        pay[start + 3] = (byte)((stmtId >> 16) & 255);
+        pay[start + 4] = (byte)((stmtId >> 24) & 255);
+        pay[start + 5] = (byte)0;
+        pay[start + 6] = (byte)1;
+        pay[start + 7] = (byte)0;
+        pay[start + 8] = (byte)0;
+        pay[start + 9] = (byte)0;
+        int q = start + 10;
         if (n > 0) {
+            for (int b = 0; b < bitmapLen; b = b + 1) { pay[q + b] = (byte)0; }
             for (int i = 0; i < n; i = i + 1) {
                 if (prms.IsNull(i)) {
                     int off = q + i / 8;
@@ -348,7 +356,16 @@ public class MySqlWire {
                 }
             }
         }
-        outLen = q;
+        return q - start;
+    }
+
+    // 构造 COM_STMT_EXECUTE (0x17) 二进制参数化负载（async 与 sync 共享，超 2GiB 返回 null）。
+    internal static byte[] BuildStmtExecutePayload(int stmtId, DbParams prms, out int outLen) {
+        outLen = 0;
+        int maxLen = MySqlWire.CalcStmtExecutePayloadMaxLen(prms);
+        if (maxLen < 0) { return null; }
+        byte[] pay = new byte[maxLen + 1];
+        outLen = MySqlWire.WriteStmtExecutePayloadInto(pay, 0, stmtId, prms);
         return pay;
     }
 

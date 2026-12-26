@@ -327,6 +327,40 @@ public class PgWire {
         return 0;
     }
 
+    // 零字符串分配版本：直接从 CommandComplete 负载字节解析末尾受影响行数。
+    internal static int parseCommandTagBytes(byte[] pay, int len) {
+        if (pay == null || len <= 0) { return 0; }
+        if (len > pay.Length) { len = pay.Length; }
+        int e = len;
+        while (e > 0) {
+            int ch = pay[e - 1] & 255;
+            if (ch < 48 || ch > 57) { break; }
+            e = e - 1;
+        }
+        if (e == len || e == 0) { return 0; }
+        if ((pay[e - 1] & 255) == 32) {
+            return (int)PgWire.ParseIntFromBytes(pay, e, len - e);
+        }
+        return 0;
+    }
+
+    // 计算 64 位有符号整数的十进制 ASCII 字节长度（含负号，不分配字符串）。
+    internal static int intDecimalLen(long v) {
+        if (v == 0L) { return 1; }
+        int len = 0;
+        long cur = v;
+        if (cur < 0L) {
+            len = 1;
+            if (cur == (-9223372036854775807L - 1L)) { return 20; }
+            cur = 0L - cur;
+        }
+        while (cur > 0L) {
+            len = len + 1;
+            cur = cur / 10L;
+        }
+        return len;
+    }
+
     // `?` → $n 占位符改写
 
     // 将 `?` 占位符（SQL 结构位置）改写为 PG 位置参数

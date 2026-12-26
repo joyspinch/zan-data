@@ -48,9 +48,11 @@ public partial class PgConnection : IDbConnection {
             }
         } else if (t == 67) {  // 'C' CommandComplete
             if (plen > 0) {
-                string tag = PgWire.BytesToStr(pay, 0, plen - 1);
-                this.lastCommandTag = tag;
-                this.lastAffected = PgWire.parseCommandTag(tag);
+                int tagLen = plen - 1;
+                this.lastAffected = PgWire.parseCommandTagBytes(pay, tagLen);
+                if (this.wantCommandTag) {
+                    this.lastCommandTag = PgWire.BytesToStr(pay, 0, tagLen);
+                }
             }
         } else if (t == 49) {  // '1' ParseComplete
             this.sawParseComplete = true;
@@ -230,10 +232,18 @@ public partial class PgConnection : IDbConnection {
         }
         long bindPayL = 10L + (long)stmtName.Length;
         for (int i = 0; i < n; i = i + 1) {
-            bool isNull = prms.IsNull(i);
-            string t = isNull ? "" : prms.AsText(i);
-            vals.Add(t);
-            bindPayL = bindPayL + 4L + (isNull ? 0L : (long)t.Length);
+            int kind = prms.KindAt(i);
+            if (kind == DbParams.KindNull) {
+                vals.Add("");
+                bindPayL = bindPayL + 4L;
+            } else if (kind == DbParams.KindInt) {
+                vals.Add("");
+                bindPayL = bindPayL + 4L + (long)PgWire.intDecimalLen(prms.IntAt(i));
+            } else {
+                string t = prms.AsText(i);
+                vals.Add(t);
+                bindPayL = bindPayL + 4L + (long)t.Length;
+            }
             if (bindPayL > 2147483400L) {
                 this.lastError = "PostgreSQL Bind payload too large";
                 return false;
@@ -275,8 +285,13 @@ public partial class PgConnection : IDbConnection {
         this.put16(0);  // 全参数文本格式
         this.put16(n);
         for (int i = 0; i < n; i = i + 1) {
-            if (prms.IsNull(i)) {
+            int kind = prms.KindAt(i);
+            if (kind == DbParams.KindNull) {
                 this.put32(-1);
+            } else if (kind == DbParams.KindInt) {
+                long iv = prms.IntAt(i);
+                this.put32(PgWire.intDecimalLen(iv));
+                this.putIntAscii(iv);
             } else {
                 string t = vals[i];
                 this.put32(t.Length);
@@ -345,13 +360,18 @@ public partial class PgConnection : IDbConnection {
     }
 
     async DbResult runSimpleAsync(string sql, string sendErr) {
-        await this.AcquireLock();
+        if (!this.TryAcquireLockSync()) { await this.AcquireLock(); }
         try {
             if (sql == null) { this.lastError = "sql is null"; this.fail(); }
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            if (await this.sendSimpleQueryFrameAsync(sql) <= 0) {
+            int totalBytes = 0;
+            int sent = this.trySendSimpleQuerySync(sql, out totalBytes);
+            if (sent >= 0 && sent < totalBytes) {
+                sent = await this.sendPtrRemainderAsync((nint)this.msgBuf, sent, totalBytes);
+            }
+            if (sent <= 0) {
                 this.connected = false;
                 this.lastError = sendErr;
                 this.fail();
@@ -363,13 +383,20 @@ public partial class PgConnection : IDbConnection {
     }
 
     async DbResult runExtendedAsync(string sql, DbParams prms) {
-        await this.AcquireLock();
+        if (!this.TryAcquireLockSync()) { await this.AcquireLock(); }
         try {
             if (sql == null) { this.lastError = "sql is null"; this.fail(); }
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            if (!await this.sendExtendedAsync(sql, prms)) { this.fail(); }
+            if (!this.buildExtendedBatch(sql, prms)) { this.fail(); }
+            nint ptr = (nint)this.bb;
+            int len = this.bp;
+            int sent = this.trySendPtrSync(ptr, len);
+            if (sent >= 0 && sent < len) {
+                sent = await this.sendPtrRemainderAsync(ptr, sent, len);
+            }
+            if (sent <= 0) { this.die("cannot send extended query"); this.fail(); }
             DbResult r = await this.readResultsAsync();
             this.finishExtendedStmtCache();
             if (this.hadError) { this.fail(); }
@@ -382,13 +409,18 @@ public partial class PgConnection : IDbConnection {
     }
 
     public async int ExecuteAsync(string sql) {
-        await this.AcquireLock();
+        if (!this.TryAcquireLockSync()) { await this.AcquireLock(); }
         try {
             if (sql == null) { this.lastError = "sql is null"; this.fail(); }
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            if (await this.sendSimpleQueryFrameAsync(sql) <= 0) {
+            int totalBytes = 0;
+            int sent = this.trySendSimpleQuerySync(sql, out totalBytes);
+            if (sent >= 0 && sent < totalBytes) {
+                sent = await this.sendPtrRemainderAsync((nint)this.msgBuf, sent, totalBytes);
+            }
+            if (sent <= 0) {
                 this.die("cannot send the statement"); this.fail();
             }
             await this.readResultsAsync();
@@ -402,24 +434,25 @@ public partial class PgConnection : IDbConnection {
     }
 
     public async int ExecuteParamsAsync(string sql, DbParams prms) {
-        await this.AcquireLock();
+        if (!this.TryAcquireLockSync()) { await this.AcquireLock(); }
         try {
             if (sql == null) { this.lastError = "sql is null"; this.fail(); }
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            if (!await this.sendExtendedAsync(sql, prms)) { this.fail(); }
+            if (!this.buildExtendedBatch(sql, prms)) { this.fail(); }
+            nint ptr = (nint)this.bb;
+            int len = this.bp;
+            int sent = this.trySendPtrSync(ptr, len);
+            if (sent >= 0 && sent < len) {
+                sent = await this.sendPtrRemainderAsync(ptr, sent, len);
+            }
+            if (sent <= 0) { this.die("cannot send extended query"); this.fail(); }
             await this.readResultsAsync();
             this.finishExtendedStmtCache();
             if (this.hadError) { this.fail(); }
             return this.lastAffected;
         } finally { this.ReleaseLock(); }
-    }
-
-    async bool sendExtendedAsync(string sql, DbParams prms) {
-        if (!this.buildExtendedBatch(sql, prms)) { return false; }
-        if (await this.sendRawAsync(this.bb, this.bp) <= 0) { this.die("cannot send extended query"); return false; }
-        return true;
     }
 
     void fail() {
@@ -443,25 +476,37 @@ public partial class PgConnection : IDbConnection {
     }
 
     void TransactionCommand(string sql) {
-        if (this.Execute(sql) < 0) { this.fail(); }
-        this.CheckTransactionTag(sql);
+        this.wantCommandTag = true;
+        try {
+            if (this.Execute(sql) < 0) { this.fail(); }
+            this.CheckTransactionTag(sql);
+        } finally { this.wantCommandTag = false; }
     }
 
     // 必须在锁内校验完成标签：已中止事务下的 COMMIT 在线协议上会返回成功但 tag 为 ROLLBACK。
     async bool TransactionCommandAsync(string sql) {
-        await this.AcquireLock();
+        if (!this.TryAcquireLockSync()) { await this.AcquireLock(); }
         try {
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            if (await this.sendSimpleQueryFrameAsync(sql) <= 0) {
+            this.wantCommandTag = true;
+            int totalBytes = 0;
+            int sent = this.trySendSimpleQuerySync(sql, out totalBytes);
+            if (sent >= 0 && sent < totalBytes) {
+                sent = await this.sendPtrRemainderAsync((nint)this.msgBuf, sent, totalBytes);
+            }
+            if (sent <= 0) {
                 this.die("cannot send transaction command"); this.fail();
             }
             await this.readResultsAsync();
             if (this.hadError) { this.fail(); }
             this.CheckTransactionTag(sql);
             return true;
-        } finally { this.ReleaseLock(); }
+        } finally {
+            this.wantCommandTag = false;
+            this.ReleaseLock();
+        }
     }
 
     public void BeginTransaction() { this.TransactionCommand("BEGIN"); }

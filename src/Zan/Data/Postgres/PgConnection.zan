@@ -93,11 +93,22 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     string pendingStmtSql;
     string pendingStmtName;
     bool pendingStmtHit;
+    bool wantCommandTag;
     public bool stmtCacheEnabled = true;
     public int maxStmtCache = 64;
 
     internal bool HasAsyncTls() {
         return this.tls != null && this.syncTls == null;
+    }
+
+    bool TryAcquireLockSync() {
+        lock (this.syncLock) {
+            if (!this.busy) {
+                this.busy = true;
+                return true;
+            }
+            return false;
+        }
     }
 
     async bool AcquireLock() {
@@ -289,6 +300,41 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (len > 0) {
             NativeMemory.Copy((nint)this.bb + (nint)this.bp, (nint)b, len);
             this.bp = this.bp + len;
+        }
+    }
+
+    // 直接将 64 位整数以十进制 ASCII 写入发送缓冲，避免 Convert.ToString 临时堆分配。
+    void putIntAscii(long v) {
+        if (v == 0L) {
+            this.bb[this.bp] = (byte)48;
+            this.bp = this.bp + 1;
+            return;
+        }
+        if (v == (-9223372036854775807L - 1L)) {
+            this.putRaw("-9223372036854775808");
+            return;
+        }
+        long cur = v;
+        if (cur < 0L) {
+            this.bb[this.bp] = (byte)45;
+            this.bp = this.bp + 1;
+            cur = 0L - cur;
+        }
+        int start = this.bp;
+        while (cur > 0L) {
+            long q = cur / 10L;
+            this.bb[this.bp] = (byte)(48 + (int)(cur - q * 10L));
+            this.bp = this.bp + 1;
+            cur = q;
+        }
+        int lo = start;
+        int hi = this.bp - 1;
+        while (lo < hi) {
+            byte tmp = this.bb[lo];
+            this.bb[lo] = this.bb[hi];
+            this.bb[hi] = tmp;
+            lo = lo + 1;
+            hi = hi - 1;
         }
     }
 
@@ -505,25 +551,61 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             }
             int cap = pipe.ContiguousWritable();
             if (cap <= 0) { return got; }
-            int n = await Socket.RecvPtrAsync(this.sock, pipe.WritePtr(), cap);
+            long raw = Socket.ReactorRecvPtr(this.sock, pipe.WritePtr(), (long)cap, 0);
+            int n = 0;
+            if (raw > 0) {
+                n = (int)raw;
+            } else if (raw == -1) {
+                n = await Socket.RecvPtrAsync(this.sock, pipe.WritePtr(), cap);
+            }
             if (n <= 0) { return got; }
             pipe.AdvanceWriter(n);
         }
         return got;
     }
 
-    async int sendRawAsync(byte[] buf, int len) {
+    // 同步非阻塞发送快路径：全发完返回 len，遇 EAGAIN 返回已发偏移，致命错误返回 -1。
+    int trySendPtrSync(nint ptr, int len) {
         if (len <= 0) { return 0; }
-        if (this.tls != null) {
-            return await this.tls.SendBytesAsync(buf, 0, len);
+        TlsStream stream = this.tls;
+        if (stream != null) {
+            long raw = stream.TrySendViewSyncRaw(new StringView(ptr, len));
+            if (raw == (long)len) { return len; }
+            if (raw <= -2L) { return (int)(-raw - 2L); }
+            return -1;
         }
         int off = 0;
         while (off < len) {
-            int sent = await Socket.SendBytesAsync(this.sock, buf, off, len - off);
+            int sent = (int)Socket.ReactorSendPtr(this.sock, ptr + (nint)off, (long)(len - off), 0);
+            if (sent > 0) {
+                off = off + sent;
+            } else if (sent == -1) {
+                return off;
+            } else {
+                return -1;
+            }
+        }
+        return off;
+    }
+
+    async int sendPtrRemainderAsync(nint ptr, int off, int len) {
+        while (off < len) {
+            int rem = len - off;
+            int sent = this.tls != null
+                ? await this.tls.SendViewAsync(new StringView(ptr + (nint)off, rem))
+                : await Socket.SendPtrAsync(this.sock, ptr + (nint)off, rem);
             if (sent <= 0) { return -1; }
             off = off + sent;
         }
         return len;
+    }
+
+    async int sendRawAsync(byte[] buf, int len) {
+        if (len <= 0) { return 0; }
+        nint ptr = (nint)buf;
+        int sent = this.trySendPtrSync(ptr, len);
+        if (sent == len || sent < 0) { return sent; }
+        return await this.sendPtrRemainderAsync(ptr, sent, len);
     }
 
     async int sendMessageAsync(int type, byte[] pay, int len) {
@@ -541,7 +623,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         return await this.sendRawAsync(buf, len + 5);
     }
 
-    async int sendSimpleQueryFrameAsync(string sql) {
+    int trySendSimpleQuerySync(string sql, out int totalBytes) {
         int slen = sql.Length;
         int len = slen + 1;
         byte[] buf = this.ensureMsgBuf(len);
@@ -555,10 +637,18 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             NativeMemory.PutString((nint)buf, 5, sql, slen);
         }
         buf[5 + slen] = (byte)0;
-        return await this.sendRawAsync(buf, len + 5);
+        totalBytes = len + 5;
+        return this.trySendPtrSync((nint)buf, totalBytes);
     }
 
-    // 同步快路径：当完整 PG 后端消息已在 readPipe 中时零协程帧直接取出。
+    async int sendSimpleQueryFrameAsync(string sql) {
+        int totalBytes = 0;
+        int sent = this.trySendSimpleQuerySync(sql, out totalBytes);
+        if (sent == totalBytes || sent < 0) { return sent; }
+        return await this.sendPtrRemainderAsync((nint)this.msgBuf, sent, totalBytes);
+    }
+
+    // 同步快路径：当完整 PG 后端消息已在 readPipe（或内核读缓冲）中时零协程帧直接取出。
     // status: 1 = 成功, 0 = 缓冲不足需回退异步收包, -1 = 协议帧长度非法。
     byte[] tryRecvMessageFromPipe(out int status) {
         status = 0;
@@ -566,7 +656,17 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         IoPipe pipe = this.readPipe;
         if (pipe == null) { return null; }
         int avail = pipe.ReadableBytes();
-        if (avail < 5) { return null; }
+        if (avail < 5) {
+            int cap = pipe.ContiguousWritable();
+            if (cap > 0) {
+                long raw = Socket.ReactorRecvPtr(this.sock, pipe.WritePtr(), (long)cap, 0);
+                if (raw > 0) {
+                    pipe.AdvanceWriter((int)raw);
+                    avail = pipe.ReadableBytes();
+                }
+            }
+            if (avail < 5) { return null; }
+        }
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[6]; this.hdrBuf = hdr; }
         pipe.Peek(0, hdr, 0, 5);
@@ -578,7 +678,17 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             return null;
         }
         int plen = blen - 4;
-        if (avail - 5 < plen) { return null; }
+        if (avail - 5 < plen) {
+            int cap = pipe.ContiguousWritable();
+            if (cap > 0) {
+                long raw = Socket.ReactorRecvPtr(this.sock, pipe.WritePtr(), (long)cap, 0);
+                if (raw > 0) {
+                    pipe.AdvanceWriter((int)raw);
+                    avail = pipe.ReadableBytes();
+                }
+            }
+            if (avail - 5 < plen) { return null; }
+        }
         pipe.AdvanceReader(5);
         this.msgType = mtype;
         this.msgLen = blen;
