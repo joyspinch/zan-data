@@ -37,6 +37,10 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     bool busy;
     Queue<AsyncGate> waiters;
     byte[] hdrBuf;
+    byte[] payBuf;
+    byte[] txBuf;
+    List<int> colTypesScratch;
+    List<int> colFlagsScratch;
     IoPipe readPipe;
 
     public MySqlConnection() {
@@ -52,7 +56,28 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         this.tls = null;
         this.syncLock = new object();
         this.hdrBuf = new byte[5];
+        this.payBuf = null;
+        this.txBuf = null;
+        this.colTypesScratch = new List<int>();
+        this.colFlagsScratch = new List<int>();
         this.readPipe = null;
+    }
+
+    private byte[] ensurePayBuf(int len) {
+        int need = len + 1;
+        if (this.payBuf == null || this.payBuf.Length < need || (this.payBuf.Length > 65536 && need <= 4096)) {
+            int alloc = need < 1024 ? 1024 : need;
+            this.payBuf = new byte[alloc];
+        }
+        return this.payBuf;
+    }
+
+    private byte[] ensureTxBuf(int need) {
+        if (this.txBuf == null || this.txBuf.Length < need || (this.txBuf.Length > 65536 && need <= 4096)) {
+            int alloc = need < 256 ? 256 : need;
+            this.txBuf = new byte[alloc];
+        }
+        return this.txBuf;
     }
 
     private async bool AcquireLock() {
@@ -112,7 +137,15 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         if (this.tls != null) {
             int have = 0;
             while (have < need) {
-                int read = await this.tls.RecvBytesAsync(dst, off + have, need - have);
+                nint ptr = (nint)dst + (nint)(off + have);
+                int rem = need - have;
+                int syncRead = this.tls.TryRecvPtrSync(ptr, rem);
+                if (syncRead > 0) {
+                    have = have + syncRead;
+                    continue;
+                }
+                if (syncRead == 0 || syncRead == -2) { return have; }
+                int read = await this.tls.RecvPtrAsync(ptr, rem);
                 if (read <= 0) { return have; }
                 have = have + read;
             }
@@ -138,6 +171,33 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
             pipe.AdvanceWriter(n);
         }
         return got;
+    }
+
+    // 同步快路径：当完整单分片 MySQL 数据包已在 readPipe 中时，零协程帧、零堆分配直接取出。
+    // status: 1 = 成功, 0 = 需回退异步 readPacket()（TLS/缓冲不足/多分片包）。
+    internal byte[] tryReadPacketFromPipe(out int status) {
+        status = 0;
+        if (this.tls != null) { return null; }
+        IoPipe pipe = this.readPipe;
+        if (pipe == null) { return null; }
+        int avail = pipe.ReadableBytes();
+        if (avail < 4) { return null; }
+        byte[] hdr = this.hdrBuf;
+        if (hdr == null) { hdr = new byte[5]; this.hdrBuf = hdr; }
+        pipe.Peek(0, hdr, 0, 4);
+        int len = (hdr[0] & 255) | ((hdr[1] & 255) << 8) | ((hdr[2] & 255) << 16);
+        if (len >= MySqlPacketBounds.MaxChunkBytes) { return null; }
+        if (avail - 4 < len) { return null; }
+        this.lastSeq = hdr[3] & 255;
+        pipe.AdvanceReader(4);
+        byte[] buf = this.ensurePayBuf(len);
+        if (len > 0) {
+            pipe.Read(buf, 0, len);
+        }
+        buf[len] = (byte)0;
+        this.lastLen = len;
+        status = 1;
+        return buf;
     }
 
     internal async byte[] readPacket() {
@@ -182,6 +242,59 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         }
     }
 
+    // 查询热路径专用收包：单分片包复用连接级 payBuf，零每包堆分配；调用方必须在下一次收包前消费完毕。
+    internal async byte[] readPacketPooled() {
+        byte[] hdr = this.hdrBuf;
+        if (hdr == null) { hdr = new byte[5]; this.hdrBuf = hdr; }
+        byte[] pay = null;
+        int totalLen = 0;
+        this.lastLen = -1;
+        bool complete = false;
+        try {
+            while (true) {
+                int got = await this.ReadExactAsync(hdr, 0, 4);
+                if (got < 4) { this.lastError = "truncated MySQL packet header"; return null; }
+                int len = (hdr[0] & 255) | ((hdr[1] & 255) << 8) | ((hdr[2] & 255) << 16);
+                this.lastSeq = hdr[3] & 255;
+                int nextLen = MySqlPacketBounds.AppendLength(totalLen, len);
+                if (nextLen < 0) {
+                    this.lastError = "MySQL message exceeds 64 MiB receive limit";
+                    return null;
+                }
+                if (totalLen == 0 && len < MySqlPacketBounds.MaxChunkBytes) {
+                    pay = this.ensurePayBuf(len);
+                    if (len > 0) {
+                        int body = await this.ReadExactAsync(pay, 0, len);
+                        if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                    }
+                    pay[len] = (byte)0;
+                    this.lastLen = len;
+                    complete = true;
+                    return pay;
+                }
+                if (len > 0) {
+                    if (totalLen == 0) {
+                        pay = new byte[len + 1];
+                    } else {
+                        byte[] merged = new byte[nextLen + 1];
+                        NativeMemory.Copy((nint)merged, (nint)pay, totalLen);
+                        pay = merged;
+                    }
+                    int body = await this.ReadExactAsync(pay, totalLen, len);
+                    if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                }
+                totalLen = nextLen;
+                if (len < MySqlPacketBounds.MaxChunkBytes) {
+                    this.lastLen = totalLen;
+                    complete = true;
+                    return pay != null ? pay : this.ensurePayBuf(0);
+                }
+            }
+        } finally {
+            if (!complete) { this.Close(); }
+        }
+    }
+
     internal async int SendRawPacketBytesAsync(byte[] buf, int totalBytes) {
         if (this.tls != null) {
             return await this.tls.SendBytesAsync(buf, 0, totalBytes);
@@ -196,14 +309,18 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     }
 
     internal async int writePacket(string payload, int len, int seq) {
+        byte[] buf = null;
         if (len < 16777215) {
-            byte[] buf = new byte[len + 5];
+            buf = this.ensureTxBuf(len + 5);
             buf[0] = (byte)(len & 255);
             buf[1] = (byte)((len >> 8) & 255);
             buf[2] = (byte)((len >> 16) & 255);
             buf[3] = (byte)(seq & 255);
-            NativeMemory.PutString((nint)buf + (nint)4, 0, payload, len);
-            return await this.SendRawPacketBytesAsync(buf, len + 4);
+            if (len > 0) {
+                NativeMemory.PutString((nint)buf + (nint)4, 0, payload, len);
+            }
+            int sent = await this.SendRawPacketBytesAsync(buf, len + 4);
+            return sent;
         }
         int offset = 0;
         int curSeq = seq;
@@ -618,10 +735,25 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
 
     internal async int comQuery(string sql) {
         if (sql == null) { return -1; }
-        int len = sql.Length + 1;
+        int slen = sql.Length;
+        int len = slen + 1;
+        byte[] buf = null;
+        if (len < 16777215) {
+            buf = this.ensureTxBuf(len + 5);
+            buf[0] = (byte)(len & 255);
+            buf[1] = (byte)((len >> 8) & 255);
+            buf[2] = (byte)((len >> 16) & 255);
+            buf[3] = (byte)0;
+            buf[4] = (byte)3;
+            if (slen > 0) {
+                NativeMemory.PutString((nint)buf + (nint)5, 0, sql, slen);
+            }
+            int sent = await this.SendRawPacketBytesAsync(buf, len + 4);
+            return sent;
+        }
         byte[] pay = new byte[len + 1];
         pay[0] = (byte)3;
-        for (int i = 0; i < sql.Length; i = i + 1) { pay[i + 1] = (byte)(sql[i] & 255); }
+        if (slen > 0) { NativeMemory.PutString((nint)pay + (nint)1, 0, sql, slen); }
         return await this.writePacket(pay, len, 0);
     }
 }
