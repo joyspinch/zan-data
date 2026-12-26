@@ -148,8 +148,10 @@ public partial class RedisPool : IDisposable {
         this.ReportOpenFailure(obj as RedisClient, error);
     }
 
-    // 借出一个客户端。
+    // 借出一个客户端（空闲命中走同步快路径，免去实例委托分配与内层协程帧）。
     public async RedisClient AcquireAsync() {
+        object fast = this.core.TryAcquireIdle(RedisPool.IsUsableBoxed, RedisPool.CloseConnectionBoxed);
+        if (fast != null) { return fast as RedisClient; }
         PoolOpenAsync<object> open = this.OpenOneBoxed;
         Predicate<object> connected = RedisPool.IsUsableBoxed;
         Action<object> close = RedisPool.CloseConnectionBoxed;
@@ -165,15 +167,16 @@ public partial class RedisPool : IDisposable {
         if (error != null) { this.WriteOpenError("open error: " + error.Message); }
     }
 
-    // 归还一个客户端。
+    // 归还一个客户端（健康连接单锁 Pool 直还，替代 3 次独立加锁）。
     public void Release(RedisClient client) {
-        if (client == null || client.IsPoolFacade() || !this.core.RemoveBorrowed((object)client)) { return; }
-        if (this.core.IsClosed() || !client.IsConnected()) {
-            try { client.Close(); }
-            finally { this.core.UndoReserve(); }
+        if (client == null || client.IsPoolFacade()) { return; }
+        if (client.IsConnected()) {
+            if (!this.core.Pool((object)client)) { client.Close(); }
             return;
         }
-        if (!this.core.ReturnReserved((object)client)) { client.Close(); }
+        if (!this.core.RemoveBorrowed((object)client)) { return; }
+        try { client.Close(); }
+        finally { this.core.UndoReserve(); }
     }
 
     public int IdleCount() { return this.core.IdleCount(); }
@@ -195,19 +198,47 @@ public partial class RedisPool : IDisposable {
     // FreeRedis 风格高阶透明调用：自动借还连接执行命令
 
     public async RedisReply CommandAsync(string a0) {
-        return await this.CommandAsync(new List<string>{ a0 });
+        RedisClient c = await this.AcquireAsync();
+        if (c == null) {
+            RedisReply err = new RedisReply();
+            err.kind = RedisReply.ERROR;
+            err.str = "failed to acquire redis client from pool";
+            return err;
+        }
+        try { return await c.CommandAsync(a0); } finally { this.Release(c); }
     }
 
     public async RedisReply CommandAsync(string a0, string a1) {
-        return await this.CommandAsync(new List<string>{ a0, a1 });
+        RedisClient c = await this.AcquireAsync();
+        if (c == null) {
+            RedisReply err = new RedisReply();
+            err.kind = RedisReply.ERROR;
+            err.str = "failed to acquire redis client from pool";
+            return err;
+        }
+        try { return await c.CommandAsync(a0, a1); } finally { this.Release(c); }
     }
 
     public async RedisReply CommandAsync(string a0, string a1, string a2) {
-        return await this.CommandAsync(new List<string>{ a0, a1, a2 });
+        RedisClient c = await this.AcquireAsync();
+        if (c == null) {
+            RedisReply err = new RedisReply();
+            err.kind = RedisReply.ERROR;
+            err.str = "failed to acquire redis client from pool";
+            return err;
+        }
+        try { return await c.CommandAsync(a0, a1, a2); } finally { this.Release(c); }
     }
 
     public async RedisReply CommandAsync(string a0, string a1, string a2, string a3) {
-        return await this.CommandAsync(new List<string>{ a0, a1, a2, a3 });
+        RedisClient c = await this.AcquireAsync();
+        if (c == null) {
+            RedisReply err = new RedisReply();
+            err.kind = RedisReply.ERROR;
+            err.str = "failed to acquire redis client from pool";
+            return err;
+        }
+        try { return await c.CommandAsync(a0, a1, a2, a3); } finally { this.Release(c); }
     }
 
     public async T GetJsonAsync<T>(string key) {

@@ -5,7 +5,9 @@ namespace Zan.Data.Redis;
 
 public partial class RedisClient {
     async RedisReply ExecEntriesAsync(string cmd, List<RedisEntry> entries) {
-        List<string> args = new List<string>{ cmd };
+        int cap = entries != null ? (entries.Count * 2 + 1) : 1;
+        List<string> args = new List<string>(cap);
+        args.Add(cmd);
         if (entries != null) {
             for (int i = 0; i < entries.Count; i = i + 1) {
                 RedisEntry e = entries[i];
@@ -109,8 +111,7 @@ public partial class RedisClient {
     }
 
     public async bool SetExAsync(string key, int seconds, string val) {
-        List<string> args = new List<string>{ "SETEX", key, Convert.ToString(seconds), val };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("SETEX", key, Convert.ToString(seconds), val);
         return r.AsString() == "OK";
     }
 
@@ -232,8 +233,7 @@ public partial class RedisClient {
     }
 
     public async double IncrByFloatAsync(string key, double amount) {
-        List<string> args = new List<string>{ "INCRBYFLOAT", key, Convert.ToString(amount) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync3("INCRBYFLOAT", key, Convert.ToString(amount));
         return r.AsDouble();
     }
 
@@ -263,14 +263,12 @@ public partial class RedisClient {
     }
 
     public async string GetRangeAsync(string key, long start, long end) {
-        List<string> args = new List<string>{ "GETRANGE", key, Convert.ToString(start), Convert.ToString(end) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("GETRANGE", key, Convert.ToString(start), Convert.ToString(end));
         return r.AsString();
     }
 
     public async long SetRangeAsync(string key, long offset, string value) {
-        List<string> args = new List<string>{ "SETRANGE", key, Convert.ToString(offset), value };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("SETRANGE", key, Convert.ToString(offset), value);
         return r.AsLong();
     }
 
@@ -375,8 +373,7 @@ public partial class RedisClient {
     // 哈希 (Hashes)
 
     public async long HSetAsync(string key, string field, string value) {
-        List<string> args = new List<string>{ "HSET", key, field, value };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("HSET", key, field, value);
         return r.AsLong();
     }
 
@@ -385,8 +382,7 @@ public partial class RedisClient {
     }
 
     public async bool HSetNxAsync(string key, string field, string value) {
-        List<string> args = new List<string>{ "HSETNX", key, field, value };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("HSETNX", key, field, value);
         return r.AsInt() == 1;
     }
 
@@ -468,14 +464,12 @@ public partial class RedisClient {
     }
 
     public async long HIncrByAsync(string key, string field, long amount) {
-        List<string> args = new List<string>{ "HINCRBY", key, field, Convert.ToString(amount) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("HINCRBY", key, field, Convert.ToString(amount));
         return r.AsLong();
     }
 
     public async double HIncrByFloatAsync(string key, string field, double amount) {
-        List<string> args = new List<string>{ "HINCRBYFLOAT", key, field, Convert.ToString(amount) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("HINCRBYFLOAT", key, field, Convert.ToString(amount));
         return r.AsDouble();
     }
 

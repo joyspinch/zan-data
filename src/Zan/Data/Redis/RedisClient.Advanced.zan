@@ -5,19 +5,25 @@ namespace Zan.Data.Redis;
 
 public partial class RedisClient {
     async RedisReply ExecKeyValuesAsync(string cmd, string key, List<string> values) {
-        List<string> args = new List<string>{ cmd, key };
+        List<string> args = new List<string>(values.Count + 2);
+        args.Add(cmd);
+        args.Add(key);
         for (int i = 0; i < values.Count; i = i + 1) { args.Add(values[i]); }
         return await this.CommandAsync(args);
     }
 
     async RedisReply ExecKeysAsync(string cmd, List<string> keys) {
-        List<string> args = new List<string>{ cmd };
+        List<string> args = new List<string>(keys.Count + 1);
+        args.Add(cmd);
         for (int i = 0; i < keys.Count; i = i + 1) { args.Add(keys[i]); }
         return await this.CommandAsync(args);
     }
 
     async RedisReply ExecDestKeysAsync(string cmd, string dest, List<string> keys) {
-        List<string> args = new List<string>{ cmd, dest };
+        int cap = keys != null ? (keys.Count + 2) : 2;
+        List<string> args = new List<string>(cap);
+        args.Add(cmd);
+        args.Add(dest);
         if (keys != null) {
             for (int i = 0; i < keys.Count; i = i + 1) { args.Add(keys[i]); }
         }
@@ -131,21 +137,19 @@ public partial class RedisClient {
     }
 
     public async string LIndexAsync(string key, long index) {
-        List<string> args = new List<string>{ "LINDEX", key, Convert.ToString(index) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync3("LINDEX", key, Convert.ToString(index));
         return r.IsNil() ? "" : r.AsString();
     }
 
     public async List<string> LRangeAsync(string key, long start, long stop) {
-        List<string> args = new List<string>{ "LRANGE", key, Convert.ToString(start), Convert.ToString(stop) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("LRANGE", key, Convert.ToString(start), Convert.ToString(stop));
         return r.AsListString();
     }
 
     public async List<T> LRangeObjectsAsync<T>(string key, long start, long stop) {
         List<string> rawList = await this.LRangeAsync(key, start, stop);
-        List<T> res = new List<T>();
-        if (rawList == null) { return res; }
+        if (rawList == null) { return new List<T>(); }
+        List<T> res = new List<T>(rawList.Count);
         for (int i = 0; i < rawList.Count; i = i + 1) {
             string raw = rawList[i];
             res.Add((raw == null || raw == "") ? (T)(object)null : this.DeserializeObject<T>(raw));
@@ -158,20 +162,17 @@ public partial class RedisClient {
     }
 
     public async bool LSetAsync(string key, long index, string value) {
-        List<string> args = new List<string>{ "LSET", key, Convert.ToString(index), value };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("LSET", key, Convert.ToString(index), value);
         return r.AsString() == "OK";
     }
 
     public async long LRemAsync(string key, long count, string value) {
-        List<string> args = new List<string>{ "LREM", key, Convert.ToString(count), value };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("LREM", key, Convert.ToString(count), value);
         return r.AsLong();
     }
 
     public async bool LTrimAsync(string key, long start, long stop) {
-        List<string> args = new List<string>{ "LTRIM", key, Convert.ToString(start), Convert.ToString(stop) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("LTRIM", key, Convert.ToString(start), Convert.ToString(stop));
         return r.AsString() == "OK";
     }
 
@@ -293,14 +294,15 @@ public partial class RedisClient {
     // 有序集合 (Sorted Sets)
 
     public async long ZAddAsync(string key, double score, string member) {
-        List<string> args = new List<string>{ "ZADD", key, Convert.ToString(score), member };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("ZADD", key, Convert.ToString(score), member);
         return r.AsLong();
     }
 
     public async long ZAddMultipleAsync(string key, List<ZMember> members) {
         if (members == null || members.Count == 0) { return 0; }
-        List<string> args = new List<string>{ "ZADD", key };
+        List<string> args = new List<string>(members.Count * 2 + 2);
+        args.Add("ZADD");
+        args.Add(key);
         for (int i = 0; i < members.Count; i = i + 1) {
             ZMember zm = members[i];
             if (zm != null) {
@@ -324,8 +326,7 @@ public partial class RedisClient {
     }
 
     public async double ZIncrByAsync(string key, double increment, string member) {
-        List<string> args = new List<string>{ "ZINCRBY", key, Convert.ToString(increment), member };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("ZINCRBY", key, Convert.ToString(increment), member);
         return r.AsDouble();
     }
 
@@ -335,14 +336,12 @@ public partial class RedisClient {
     }
 
     public async long ZCountAsync(string key, string min, string max) {
-        List<string> args = new List<string>{ "ZCOUNT", key, min, max };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("ZCOUNT", key, min, max);
         return r.AsLong();
     }
 
     public async List<string> ZRangeAsync(string key, long start, long stop) {
-        List<string> args = new List<string>{ "ZRANGE", key, Convert.ToString(start), Convert.ToString(stop) };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync("ZRANGE", key, Convert.ToString(start), Convert.ToString(stop));
         return r.AsListString();
     }
 
@@ -502,8 +501,7 @@ public partial class RedisClient {
     // 发布与订阅 / 服务端管理
 
     public async long PublishAsync(string channel, string message) {
-        List<string> args = new List<string>{ "PUBLISH", channel, message };
-        RedisReply r = await this.CommandAsync(args);
+        RedisReply r = await this.CommandAsync3("PUBLISH", channel, message);
         return r.AsLong();
     }
 

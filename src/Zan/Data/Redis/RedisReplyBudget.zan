@@ -14,6 +14,11 @@ internal class RedisReplyBudget {
         this.nodesLeft = maxNodes;
     }
 
+    internal void Reset(int maxPayloadBytes, int maxNodes) {
+        this.payloadLeft = maxPayloadBytes;
+        this.nodesLeft = maxNodes;
+    }
+
     // Subtraction admits the exact boundary without overflowing on addition.
     // Failed admission leaves the counters unchanged.
     internal bool AdmitPayload(int bytes) {
