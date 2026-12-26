@@ -7,12 +7,22 @@ public class DbResult {
     public List<string> columnNames;
     public int columnCount;
     public Dict<string, int> colMap;
+    internal List<DbCell> flatCells;
+    internal List<string> flatTexts;
+    internal int flatRowCount;
+    internal int flatStride;
+    internal bool useFlat;
 
     public DbResult() {
         this.rows = new List<DbRow>();
         this.columnNames = new List<string>();
         this.columnCount = 0;
         this.colMap = null;
+        this.flatCells = null;
+        this.flatTexts = null;
+        this.flatRowCount = 0;
+        this.flatStride = 0;
+        this.useFlat = false;
     }
 
     // 创建空结果（无行）。
@@ -31,16 +41,94 @@ public class DbResult {
         this.colMap = null;
     }
 
+    // 扁平紧凑行写入快路径：整张结果集共享一对连续 List<DbCell>/List<string>，
+    // 消除每行 1 个 DbRow + 2 个 List + 2 个底层数组的堆分配与 ARC 回收。
+    internal bool BeginFlatRow(int ncols) {
+        if (this.rows.Count > 0 || ncols < 0) { return false; }
+        if (!this.useFlat) {
+            this.useFlat = true;
+            this.flatStride = ncols;
+            this.flatRowCount = 0;
+            this.flatCells = new List<DbCell>();
+            this.flatTexts = new List<string>();
+            if (ncols > 0) {
+                int initCap = ncols * 16;
+                this.flatCells.Reserve(initCap);
+                this.flatTexts.Reserve(initCap);
+            }
+            return true;
+        }
+        return ncols == this.flatStride;
+    }
+
+    internal int FlatCellMark() {
+        return this.flatCells != null ? this.flatCells.Count : 0;
+    }
+
+    internal void AppendNullCell() {
+        DbCell cell = new DbCell();
+        this.flatCells.Add(cell);
+        this.flatTexts.Add("");
+    }
+
+    internal void AppendIntCell(long v) {
+        DbCell cell = new DbCell();
+        cell.kind = 1;
+        cell.ival = v;
+        this.flatCells.Add(cell);
+        this.flatTexts.Add("");
+    }
+
+    internal void AppendTextCell(string s) {
+        DbCell cell = new DbCell();
+        cell.kind = 2;
+        this.flatCells.Add(cell);
+        this.flatTexts.Add(s != null ? s : "");
+    }
+
+    internal void CommitFlatRow() {
+        this.flatRowCount = this.flatRowCount + 1;
+    }
+
+    internal void RollbackFlatRow(int mark) {
+        if (this.flatCells != null) {
+            while (this.flatCells.Count > mark) {
+                this.flatCells.RemoveAt(this.flatCells.Count - 1);
+            }
+        }
+        if (this.flatTexts != null) {
+            while (this.flatTexts.Count > mark) {
+                this.flatTexts.RemoveAt(this.flatTexts.Count - 1);
+            }
+        }
+    }
+
+    // 若调用方混用扁平写入与传统 AddRow/AddRowCells，退化并保留全部既有行。
+    private void MaterializeFlatToRows() {
+        if (!this.useFlat) { return; }
+        int rc = this.flatRowCount;
+        int stride = this.flatStride;
+        this.rows.Reserve(rc);
+        for (int r = 0; r < rc; r = r + 1) {
+            this.rows.Add(new DbRow(this.flatCells, this.flatTexts, r * stride, stride));
+        }
+        this.useFlat = false;
+        this.flatRowCount = 0;
+        this.flatStride = 0;
+    }
+
     // 添加一行已物化的单元格（驱动快路径：整数格免字符串
     // 物化）。cells 与 texts 长度必须一致；文本格的载荷在 texts。
     public void AddRowCells(List<DbCell> cells, List<string> texts) {
         if (cells == null || texts == null) { return; }
+        if (this.useFlat) { this.MaterializeFlatToRows(); }
         this.rows.Add(new DbRow(cells, texts));
     }
 
     // 添加一行值（不含 SQL NULL）。
     public void AddRow(List<string> row) {
         if (row == null) { return; }
+        if (this.useFlat) { this.MaterializeFlatToRows(); }
         List<DbCell> cells = new List<DbCell>();
         cells.Reserve(row.Count);
         for (int i = 0; i < row.Count; i = i + 1) {
@@ -55,6 +143,7 @@ public class DbResult {
     // 可通过 IsNull() 区分 NULL 与空字符串。
     public void AddRowNulls(List<string> row, List<bool> nullFlags) {
         if (row == null) { return; }
+        if (this.useFlat) { this.MaterializeFlatToRows(); }
         List<DbCell> cells = new List<DbCell>();
         cells.Reserve(row.Count);
         for (int i = 0; i < row.Count; i = i + 1) {
@@ -72,6 +161,10 @@ public class DbResult {
     // 单元格为 SQL NULL 时为 true（空字符串则相反，
     // GetString 对空字符串同样返回 ""）。
     public bool IsNull(int row, int col) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return false; }
+            return this.flatCells[row * this.flatStride + col].kind == 0;
+        }
         if (row >= 0 && row < this.rows.Count) {
             return this.rows[row].IsNull(col);
         }
@@ -85,7 +178,7 @@ public class DbResult {
 
     // 返回行数。
     public int RowCount() {
-        return this.rows.Count;
+        return this.useFlat ? this.flatRowCount : this.rows.Count;
     }
 
     // 返回列数。
@@ -95,6 +188,17 @@ public class DbResult {
 
     // 获取指定行列索引处的字符串值。
     public string GetString(int row, int col) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return ""; }
+            int idx = row * this.flatStride + col;
+            DbCell cell = this.flatCells[idx];
+            if (cell.kind == 1) { return Convert.ToString(cell.ival); }
+            if (cell.kind == 2) {
+                string val = this.flatTexts[idx];
+                return val == null ? "" : val;
+            }
+            return "";
+        }
         if (row >= 0 && row < this.rows.Count) {
             return this.rows[row].GetString(col);
         }
@@ -103,6 +207,18 @@ public class DbResult {
 
     // 获取指定行列索引处的整数值。
     public int GetInt(int row, int col) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return 0; }
+            int idx = row * this.flatStride + col;
+            DbCell cell = this.flatCells[idx];
+            if (cell.kind == 1) { return (int)cell.ival; }
+            if (cell.kind == 2) {
+                string val = this.flatTexts[idx];
+                if (val == null || val.Length == 0) { return 0; }
+                return Convert.ToInt(val);
+            }
+            return 0;
+        }
         if (row >= 0 && row < this.rows.Count) {
             return this.rows[row].GetInt(col);
         }
@@ -111,14 +227,38 @@ public class DbResult {
 
     // 获取指定行列索引处的 64 位整数值。
     public long GetLong(int row, int col) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return 0L; }
+            int idx = row * this.flatStride + col;
+            DbCell cell = this.flatCells[idx];
+            if (cell.kind == 1) { return cell.ival; }
+            if (cell.kind == 2) {
+                string val = this.flatTexts[idx];
+                if (val == null || val.Length == 0) { return 0L; }
+                return Convert.ToInt64(val);
+            }
+            return 0L;
+        }
         if (row >= 0 && row < this.rows.Count) {
             return this.rows[row].GetLong(col);
         }
-        return 0;
+        return 0L;
     }
 
     // 获取指定行列索引处的双精度值。
     public double GetDouble(int row, int col) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return 0.0; }
+            int idx = row * this.flatStride + col;
+            DbCell cell = this.flatCells[idx];
+            if (cell.kind == 1) { return (double)cell.ival; }
+            if (cell.kind == 2) {
+                string val = this.flatTexts[idx];
+                if (val == null || val.Length == 0) { return 0.0; }
+                return val.ToDouble();
+            }
+            return 0.0;
+        }
         if (row >= 0 && row < this.rows.Count) {
             return this.rows[row].GetDouble(col);
         }
@@ -127,6 +267,14 @@ public class DbResult {
 
     // 获取指定行列索引处的布尔值。
     public bool GetBool(int row, int col) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return false; }
+            int idx = row * this.flatStride + col;
+            DbCell cell = this.flatCells[idx];
+            if (cell.kind == 1) { return cell.ival != 0; }
+            if (cell.kind == 2) { return DbRow.TextBoolean(this.flatTexts[idx]); }
+            return false;
+        }
         if (row >= 0 && row < this.rows.Count) {
             return this.rows[row].GetBool(col);
         }
@@ -169,26 +317,51 @@ public class DbResult {
 
     // 默认值推导静态重载（按列索引或列名取值，SQL NULL 或越界时返回 fallback）。
     public string Get(int row, int col, string fallback = "") {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return fallback; }
+            if (this.flatCells[row * this.flatStride + col].kind == 0) { return fallback; }
+            return this.GetString(row, col);
+        }
         if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
         return fallback;
     }
 
     public int Get(int row, int col, int fallback) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return fallback; }
+            if (this.flatCells[row * this.flatStride + col].kind == 0) { return fallback; }
+            return this.GetInt(row, col);
+        }
         if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
         return fallback;
     }
 
     public long Get(int row, int col, long fallback) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return fallback; }
+            if (this.flatCells[row * this.flatStride + col].kind == 0) { return fallback; }
+            return this.GetLong(row, col);
+        }
         if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
         return fallback;
     }
 
     public double Get(int row, int col, double fallback) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return fallback; }
+            if (this.flatCells[row * this.flatStride + col].kind == 0) { return fallback; }
+            return this.GetDouble(row, col);
+        }
         if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
         return fallback;
     }
 
     public bool Get(int row, int col, bool fallback) {
+        if (this.useFlat) {
+            if (row < 0 || row >= this.flatRowCount || col < 0 || col >= this.flatStride) { return fallback; }
+            if (this.flatCells[row * this.flatStride + col].kind == 0) { return fallback; }
+            return this.GetBool(row, col);
+        }
         if (row >= 0 && row < this.rows.Count) { return this.rows[row].Get(col, fallback); }
         return fallback;
     }
@@ -254,11 +427,17 @@ public class DbResult {
 
     // 检查结果集是否包含行。
     public bool HasRows() {
-        return this.rows.Count > 0;
+        return this.useFlat ? this.flatRowCount > 0 : this.rows.Count > 0;
     }
 
     // 返回指定索引处的只读行实体（零列表克隆，大数据量循环极速读取推荐）。
     public DbRow RowAt(int index) {
+        if (this.useFlat) {
+            if (index >= 0 && index < this.flatRowCount) {
+                return new DbRow(this.flatCells, this.flatTexts, index * this.flatStride, this.flatStride);
+            }
+            return null;
+        }
         if (index >= 0 && index < this.rows.Count) {
             return this.rows[index];
         }
@@ -267,6 +446,17 @@ public class DbResult {
 
     // 将整行作为字符串列表返回（内部行的副本）。
     public List<string> GetRow(int index) {
+        if (this.useFlat) {
+            if (index >= 0 && index < this.flatRowCount) {
+                List<string> copy = new List<string>();
+                copy.Reserve(this.flatStride);
+                for (int i = 0; i < this.flatStride; i = i + 1) {
+                    copy.Add(this.GetString(index, i));
+                }
+                return copy;
+            }
+            return new List<string>();
+        }
         if (index >= 0 && index < this.rows.Count) {
             List<string> copy = new List<string>();
             DbRow src = this.rows[index];
@@ -297,12 +487,20 @@ public class DbResult {
         Console.WriteLine("---");
 
         // 打印各行（整数格按 GetString 的十进制格式物化）
-        for (int r = 0; r < this.rows.Count; r = r + 1) {
+        int rc = this.RowCount();
+        for (int r = 0; r < rc; r = r + 1) {
             sb.Clear();
-            DbRow row = this.rows[r];
-            for (int cc = 0; cc < row.Count(); cc = cc + 1) {
-                if (cc > 0) { sb.Append("\t"); }
-                sb.Append(row.GetString(cc));
+            if (this.useFlat) {
+                for (int cc = 0; cc < this.flatStride; cc = cc + 1) {
+                    if (cc > 0) { sb.Append("\t"); }
+                    sb.Append(this.GetString(r, cc));
+                }
+            } else {
+                DbRow row = this.rows[r];
+                for (int cc = 0; cc < row.Count(); cc = cc + 1) {
+                    if (cc > 0) { sb.Append("\t"); }
+                    sb.Append(row.GetString(cc));
+                }
             }
             Console.WriteLine(sb.ToString());
         }

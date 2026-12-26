@@ -5,30 +5,44 @@ namespace Zan.Data;
 public class DbRow {
     public List<DbCell> cells;
     public List<string> texts;
+    internal int offset;
+    internal int len;
 
     public DbRow(List<DbCell> cells, List<string> texts) {
         this.cells = cells;
         this.texts = texts;
+        this.offset = 0;
+        this.len = -1;
+    }
+
+    internal DbRow(List<DbCell> cells, List<string> texts, int offset, int len) {
+        this.cells = cells;
+        this.texts = texts;
+        this.offset = offset;
+        this.len = len;
     }
 
     // 返回该行的字段总数。
     public int Count() {
         if (this.cells == null) { return 0; }
-        return this.cells.Count;
+        return this.len >= 0 ? this.len : this.cells.Count;
     }
 
     // 获取指定列索引处的字符串值。
     public string GetString(int col) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count) {
+        if (this.cells == null) { return ""; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt) {
             return "";
         }
-        DbCell cell = this.cells[col];
+        int idx = this.offset + col;
+        DbCell cell = this.cells[idx];
         if (cell.kind == 1) {
             return Convert.ToString(cell.ival);
         }
         if (cell.kind == 2) {
-            if (this.texts == null || col >= this.texts.Count) { return ""; }
-            string val = this.texts[col];
+            if (this.texts == null || idx >= this.texts.Count) { return ""; }
+            string val = this.texts[idx];
             return val == null ? "" : val;
         }
         return "";
@@ -36,22 +50,27 @@ public class DbRow {
 
     // 指定列是否为 SQL NULL。
     public bool IsNull(int col) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count) {
+        if (this.cells == null) { return false; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt) {
             return false;
         }
-        return this.cells[col].kind == 0;
+        return this.cells[this.offset + col].kind == 0;
     }
 
     // 获取指定列索引处的整数值。
     public int GetInt(int col) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count) { return 0; }
-        DbCell cell = this.cells[col];
+        if (this.cells == null) { return 0; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt) { return 0; }
+        int idx = this.offset + col;
+        DbCell cell = this.cells[idx];
         if (cell.kind == 1) {
             return (int)cell.ival;
         }
         if (cell.kind == 2) {
-            if (this.texts == null || col >= this.texts.Count) { return 0; }
-            string val = this.texts[col];
+            if (this.texts == null || idx >= this.texts.Count) { return 0; }
+            string val = this.texts[idx];
             if (val == null || val.Length == 0) { return 0; }
             return Convert.ToInt(val);
         }
@@ -60,14 +79,17 @@ public class DbRow {
 
     // 获取指定列索引处的 64 位整数值。
     public long GetLong(int col) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count) { return 0L; }
-        DbCell cell = this.cells[col];
+        if (this.cells == null) { return 0L; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt) { return 0L; }
+        int idx = this.offset + col;
+        DbCell cell = this.cells[idx];
         if (cell.kind == 1) {
             return cell.ival;
         }
         if (cell.kind == 2) {
-            if (this.texts == null || col >= this.texts.Count) { return 0L; }
-            string val = this.texts[col];
+            if (this.texts == null || idx >= this.texts.Count) { return 0L; }
+            string val = this.texts[idx];
             if (val == null || val.Length == 0) { return 0L; }
             return Convert.ToInt64(val);
         }
@@ -76,14 +98,17 @@ public class DbRow {
 
     // 获取指定列索引处的双精度浮点值。
     public double GetDouble(int col) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count) { return 0.0; }
-        DbCell cell = this.cells[col];
+        if (this.cells == null) { return 0.0; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt) { return 0.0; }
+        int idx = this.offset + col;
+        DbCell cell = this.cells[idx];
         if (cell.kind == 1) {
             return (double)cell.ival;
         }
         if (cell.kind == 2) {
-            if (this.texts == null || col >= this.texts.Count) { return 0.0; }
-            string val = this.texts[col];
+            if (this.texts == null || idx >= this.texts.Count) { return 0.0; }
+            string val = this.texts[idx];
             if (val == null || val.Length == 0) { return 0.0; }
             return val.ToDouble();
         }
@@ -92,14 +117,17 @@ public class DbRow {
 
     // 获取指定列索引处的布尔值（兼容 SQLite/MySQL 0/1、SQL Server BIT、PostgreSQL t/f/true）。
     public bool GetBool(int col) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count) { return false; }
-        DbCell cell = this.cells[col];
+        if (this.cells == null) { return false; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt) { return false; }
+        int idx = this.offset + col;
+        DbCell cell = this.cells[idx];
         if (cell.kind == 1) {
             return cell.ival != 0;
         }
         if (cell.kind == 2) {
-            if (this.texts == null || col >= this.texts.Count) { return false; }
-            string val = this.texts[col];
+            if (this.texts == null || idx >= this.texts.Count) { return false; }
+            string val = this.texts[idx];
             return DbRow.TextBoolean(val);
         }
         return false;
@@ -107,35 +135,45 @@ public class DbRow {
 
     // 默认值推导静态重载：NULL 或列越界时返回 fallback。
     public string Get(int col, string fallback = "") {
-        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+        if (this.cells == null) { return fallback; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt || this.cells[this.offset + col].kind == 0) {
             return fallback;
         }
         return this.GetString(col);
     }
 
     public int Get(int col, int fallback) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+        if (this.cells == null) { return fallback; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt || this.cells[this.offset + col].kind == 0) {
             return fallback;
         }
         return this.GetInt(col);
     }
 
     public long Get(int col, long fallback) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+        if (this.cells == null) { return fallback; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt || this.cells[this.offset + col].kind == 0) {
             return fallback;
         }
         return this.GetLong(col);
     }
 
     public double Get(int col, double fallback) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+        if (this.cells == null) { return fallback; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt || this.cells[this.offset + col].kind == 0) {
             return fallback;
         }
         return this.GetDouble(col);
     }
 
     public bool Get(int col, bool fallback) {
-        if (this.cells == null || col < 0 || col >= this.cells.Count || this.cells[col].kind == 0) {
+        if (this.cells == null) { return fallback; }
+        int cnt = this.len >= 0 ? this.len : this.cells.Count;
+        if (col < 0 || col >= cnt || this.cells[this.offset + col].kind == 0) {
             return fallback;
         }
         return this.GetBool(col);

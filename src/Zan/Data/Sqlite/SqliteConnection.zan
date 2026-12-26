@@ -365,6 +365,20 @@ public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSes
     // 中途的 step 错误，不再把截短的结果集当成功返回。
 
     private static void AppendCurrentRow(DbResult result, nint stmt, int colCount) {
+        if (result.BeginFlatRow(colCount)) {
+            for (int c = 0; c < colCount; c = c + 1) {
+                int ct = sqlite3_column_type(stmt, c);
+                if (ct == 5) {
+                    result.AppendNullCell();
+                } else if (ct == 1) {
+                    result.AppendIntCell(sqlite3_column_int64(stmt, c));
+                } else {
+                    result.AppendTextCell(SqliteDataReader.CopyColumnText(stmt, c));
+                }
+            }
+            result.CommitFlatRow();
+            return;
+        }
         List<DbCell> cells = new List<DbCell>(colCount);
         List<string> texts = new List<string>(colCount);
         for (int c = 0; c < colCount; c = c + 1) {

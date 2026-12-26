@@ -205,14 +205,37 @@ public class PgWire {
             List<int> colOids) {
         if (result == null || pay == null || len < 2 || len > pay.Length) { return false; }
         int ncols = ((pay[0] & 255) << 8) | (pay[1] & 255);
+        int p = 2;
+        int c = 0;
+        if (result.BeginFlatRow(ncols)) {
+            int mark = result.FlatCellMark();
+            while (c < ncols) {
+                if (p + 4 > len) { result.RollbackFlatRow(mark); return false; }
+                int clen = PgWire.be32(pay, p);
+                p = p + 4;
+                if (clen == -1) {
+                    result.AppendNullCell();
+                } else {
+                    if (clen < 0 || clen > len - p) { result.RollbackFlatRow(mark); return false; }
+                    int oid = (colOids != null && c < colOids.Count) ? colOids[c] : 0;
+                    if (oid == 20 || oid == 21 || oid == 23) {
+                        result.AppendIntCell(PgWire.ParseIntFromBytes(pay, p, clen));
+                    } else {
+                        result.AppendTextCell(PgWire.BytesToStr(pay, p, clen));
+                    }
+                    p = p + clen;
+                }
+                c = c + 1;
+            }
+            result.CommitFlatRow();
+            return true;
+        }
         List<DbCell> cells = new List<DbCell>();
         List<string> texts = new List<string>();
         if (ncols > 0) {
             cells.Reserve(ncols);
             texts.Reserve(ncols);
         }
-        int p = 2;
-        int c = 0;
         while (c < ncols) {
             if (p + 4 > len) { return false; }
             DbCell cell = new DbCell();

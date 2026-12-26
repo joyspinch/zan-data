@@ -650,41 +650,44 @@ public class MySqlSyncConnection : IDbConnection {
             }
             if (this.isEof(row)) { break; }
             int p = 0;
-            List<DbCell> cells = new List<DbCell>();
-            List<string> texts = new List<string>();
-            if (ncols > 0) {
+            bool flat = result.BeginFlatRow(ncols);
+            int mark = flat ? result.FlatCellMark() : 0;
+            List<DbCell> cells = flat ? null : new List<DbCell>();
+            List<string> texts = flat ? null : new List<string>();
+            if (!flat && ncols > 0) {
                 cells.Reserve(ncols);
                 texts.Reserve(ncols);
             }
             c = 0;
             while (c < ncols) {
                 if (p >= rowLen) {
+                    if (flat) { result.RollbackFlatRow(mark); }
                     this.lastError = "truncated row packet";
                     this.hadError = true;
                     this.connected = false;
                     return result;
                 }
-                DbCell cell = new DbCell();
                 if ((row[p] & 255) == 251) {   // NULL 标记
                     p = p + 1;
-                    texts.Add("");
+                    if (flat) { result.AppendNullCell(); }
+                    else { DbCell cell = new DbCell(); cells.Add(cell); texts.Add(""); }
                 } else {
                     int ct = colTypes[c];
                     if ((ct == 1 || ct == 2 || ct == 3 || ct == 9 || ct == 13)
                             || (ct == 8 && (colFlags[c] & 32) == 0)) {
-                        cell.kind = 1;
-                        cell.ival = MySqlWire.readLenencIntBounded(row, rowLen, ref p);
-                        texts.Add("");
+                        long iv = MySqlWire.readLenencIntBounded(row, rowLen, ref p);
+                        if (flat) { result.AppendIntCell(iv); }
+                        else { DbCell cell = new DbCell(); cell.kind = 1; cell.ival = iv; cells.Add(cell); texts.Add(""); }
                     } else {
                         string v = MySqlWire.ReadLenencStrBounded(row, rowLen, ref p);
-                        cell.kind = 2;
-                        texts.Add(v);
+                        if (flat) { result.AppendTextCell(v); }
+                        else { DbCell cell = new DbCell(); cell.kind = 2; cells.Add(cell); texts.Add(v); }
                     }
                 }
-                cells.Add(cell);
                 c = c + 1;
             }
-            result.AddRowCells(cells, texts);
+            if (flat) { result.CommitFlatRow(); }
+            else { result.AddRowCells(cells, texts); }
             rowCount = rowCount + 1;
         }
         this.lastAffected = rowCount;
@@ -910,36 +913,38 @@ public class MySqlSyncConnection : IDbConnection {
                 return result;
             }
             int p = 1 + bmLen;
-            List<DbCell> cells = new List<DbCell>();
-            List<string> texts = new List<string>();
-            if (ncols > 0) {
+            bool flat = result.BeginFlatRow(ncols);
+            List<DbCell> cells = flat ? null : new List<DbCell>();
+            List<string> texts = flat ? null : new List<string>();
+            if (!flat && ncols > 0) {
                 cells.Reserve(ncols);
                 texts.Reserve(ncols);
             }
             c = 0;
             while (c < ncols) {
-                DbCell cell = new DbCell();
                 int bit = c + 2;
                 int nb = row[1 + bit / 8] & 255;
                 if (((nb >> (bit % 8)) & 1) == 1) {
-                    texts.Add("");
+                    if (flat) { result.AppendNullCell(); }
+                    else { DbCell cell = new DbCell(); cells.Add(cell); texts.Add(""); }
                 } else {
                     int ct = colTypes[c];
                     int cf = colFlags[c];
                     if ((ct == 1 || ct == 2 || ct == 3 || ct == 9 || ct == 13)
                             || (ct == 8 && (cf & 32) == 0)) {
-                        cell.kind = 1;    // 整型直取（无符号 BIGINT 走文本通道防 >= 2^63 回绕为负）
-                        cell.ival = MySqlConnection.ReadBinLongBounded(row, rowLen, ref p, ct, cf);
-                        texts.Add("");
+                        long iv = MySqlConnection.ReadBinLongBounded(row, rowLen, ref p, ct, cf);
+                        if (flat) { result.AppendIntCell(iv); }
+                        else { DbCell cell = new DbCell(); cell.kind = 1; cell.ival = iv; cells.Add(cell); texts.Add(""); }
                     } else {
-                        cell.kind = 2;
-                        texts.Add(MySqlConnection.ReadBinValueBounded(row, rowLen, ref p, ct, cf));
+                        string v = MySqlConnection.ReadBinValueBounded(row, rowLen, ref p, ct, cf);
+                        if (flat) { result.AppendTextCell(v); }
+                        else { DbCell cell = new DbCell(); cell.kind = 2; cells.Add(cell); texts.Add(v); }
                     }
                 }
-                cells.Add(cell);
                 c = c + 1;
             }
-            result.AddRowCells(cells, texts);
+            if (flat) { result.CommitFlatRow(); }
+            else { result.AddRowCells(cells, texts); }
             rowCount = rowCount + 1;
         }
         this.lastAffected = rowCount;

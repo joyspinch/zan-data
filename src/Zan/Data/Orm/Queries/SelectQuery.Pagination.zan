@@ -473,9 +473,8 @@ public partial class SelectQuery<T> {
             && (window.Groups == null || this.groupByStringFn == null);
         if (window.Groups == null && window.Consume == null && !hasPred && !hasHaving) { window.Items.Reserve(count); }
         for (int i = 0; i < count && window.NeedsRow(); i = i + 1) {
-            DbRow row = rows.RowAt(i);
             object obj = ti.CreateInstance();
-            if (row == null || obj == null) { continue; }
+            if (obj == null) { continue; }
             for (int j = 0; j < colN; j = j + 1) {
                 int cidx = colIdxs[j];
                 if (cidx < 0) { continue; }
@@ -483,30 +482,30 @@ public partial class SelectQuery<T> {
                 int k = kinds[j];
                 if (fidx >= 0) {
                     if (k == 3) {
-                        if (row.IsNull(cidx)) { obj.SetFieldObjectAt(fidx, null); }
-                        else { obj.SetFieldStringAt(fidx, row.GetString(cidx)); }
+                        if (rows.IsNull(i, cidx)) { obj.SetFieldObjectAt(fidx, null); }
+                        else { obj.SetFieldStringAt(fidx, rows.GetString(i, cidx)); }
                     } else if (k == 1) {
-                        obj.SetFieldDoubleAt(fidx, row.GetDouble(cidx));
+                        obj.SetFieldDoubleAt(fidx, rows.GetDouble(i, cidx));
                     } else if (k == 2) {
-                        obj.SetFieldBoolAt(fidx, row.GetBool(cidx));
+                        obj.SetFieldBoolAt(fidx, rows.GetBool(i, cidx));
                     } else if (k == 4) {
-                        obj.SetFieldLongAt(fidx, row.GetLong(cidx));
+                        obj.SetFieldLongAt(fidx, rows.GetLong(i, cidx));
                     } else {
-                        obj.SetFieldIntAt(fidx, row.GetInt(cidx));
+                        obj.SetFieldIntAt(fidx, rows.GetInt(i, cidx));
                     }
                 } else {
                     string fn = fnames[j];
                     if (k == 3) {
-                        if (row.IsNull(cidx)) { obj.SetFieldObject(fn, null); }
-                        else { obj.SetFieldString(fn, row.GetString(cidx)); }
+                        if (rows.IsNull(i, cidx)) { obj.SetFieldObject(fn, null); }
+                        else { obj.SetFieldString(fn, rows.GetString(i, cidx)); }
                     } else if (k == 1) {
-                        obj.SetFieldDouble(fn, row.GetDouble(cidx));
+                        obj.SetFieldDouble(fn, rows.GetDouble(i, cidx));
                     } else if (k == 2) {
-                        obj.SetFieldBool(fn, row.GetBool(cidx));
+                        obj.SetFieldBool(fn, rows.GetBool(i, cidx));
                     } else if (k == 4) {
-                        obj.SetFieldLong(fn, row.GetLong(cidx));
+                        obj.SetFieldLong(fn, rows.GetLong(i, cidx));
                     } else {
-                        obj.SetFieldInt(fn, row.GetInt(cidx));
+                        obj.SetFieldInt(fn, rows.GetInt(i, cidx));
                     }
                 }
             }
