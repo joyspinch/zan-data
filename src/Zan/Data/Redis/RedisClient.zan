@@ -29,6 +29,8 @@ public partial class RedisClient {
     int incap;
     int inhead;
     int intail;
+    StringBuilder cmdSb;
+    byte[] txBuf;
     private const int ReadChunk = 16384;
     private const int MaxRetainedReceiveBytes = 65536;
     TlsStream tls;
@@ -85,6 +87,8 @@ public partial class RedisClient {
         this.incap = 0;
         this.inhead = 0;
         this.intail = 0;
+        this.cmdSb = null;
+        this.txBuf = null;
         this.tls = null;
         this.syncLock = new object();
         this.busy = false;
@@ -317,6 +321,8 @@ public partial class RedisClient {
             this.inhead = 0;
             this.intail = 0;
             this.incap = 0;
+            this.cmdSb = null;
+            this.txBuf = null;
         }
         try {
             if (p != null) { p.Close(); }
@@ -392,9 +398,16 @@ public partial class RedisClient {
         if (buf == null) { return 0; }
         TlsStream stream = this.tls;
         int off = this.intail;
-        int n = stream != null
-            ? await stream.RecvBytesAsync(buf, off, take)
-            : await Socket.RecvPtrAsync(this.sock, (nint)buf + (nint)off, take);
+        nint dstPtr = (nint)buf + (nint)off;
+        int n = 0;
+        if (stream != null) {
+            n = stream.TryRecvPtrSync(dstPtr, take);
+            if (n == -1) {
+                n = await stream.RecvPtrAsync(dstPtr, take);
+            }
+        } else {
+            n = await Socket.RecvPtrAsync(this.sock, dstPtr, take);
+        }
         if (!this.connected || this.inbuf != buf) { return 0; }
         if (n <= 0) {
             this.failProtocol("truncated RESP reply");
@@ -493,6 +506,128 @@ public partial class RedisClient {
         return data;
     }
 
+    // 同步零协程快路径：当完整非数组节点（+/-/:/$）已在 inbuf 中时直接解析返回。
+    // status: 1 = 成功, 0 = 数据不足或为数组需回退异步路径（不修改 inhead 与 budget）, -1 = 协议错误。
+    RedisReply tryReadLeafSync(RedisReplyBudget budget, out int status) {
+        status = 0;
+        if (!this.connected || this.inbuf == null) { return null; }
+        int available = this.intail - this.inhead;
+        if (available < 3) { return null; }
+        int window = available;
+        if (window > RedisClient.MaxProtocolLineBytes + 2) {
+            window = RedisClient.MaxProtocolLineBytes + 2;
+        }
+        int pos = MemoryExtensions.IndexOf(this.inbuf, (byte)13, this.inhead, window);
+        int lf = MemoryExtensions.IndexOf(this.inbuf, (byte)10, this.inhead, window);
+        if (lf >= 0 && (pos < 0 || lf < pos)) {
+            this.failProtocol("invalid RESP line ending");
+            status = -1;
+            return this.protocolFailure();
+        }
+        if (pos < 0) {
+            if (available > RedisClient.MaxProtocolLineBytes) {
+                this.failProtocol("RESP line exceeds 65536 byte limit");
+                status = -1;
+                return this.protocolFailure();
+            }
+            return null;
+        }
+        int lineLen = pos - this.inhead;
+        if (lineLen > RedisClient.MaxProtocolLineBytes) {
+            this.failProtocol("RESP line exceeds 65536 byte limit");
+            status = -1;
+            return this.protocolFailure();
+        }
+        if (pos + 1 >= this.intail) { return null; }
+        if (this.inbuf[pos + 1] != 10) {
+            this.failProtocol("invalid RESP line ending");
+            status = -1;
+            return this.protocolFailure();
+        }
+        if (lineLen == 0) {
+            this.failProtocol("empty RESP line");
+            status = -1;
+            return this.protocolFailure();
+        }
+        int prefix = this.inbuf[this.inhead] & 255;
+        if (prefix == 42) { return null; }  // '*' 交由异步/外层数组循环处理
+        int bodyStart = pos + 2;
+        if (prefix == 43 || prefix == 45) {
+            int payLen = lineLen - 1;
+            if (!budget.AdmitPayload(payLen)) {
+                this.failProtocol("RESP reply payload budget exceeded");
+                status = -1;
+                return this.protocolFailure();
+            }
+            string rest = this.sliceBytes(this.inhead + 1, payLen);
+            this.inhead = bodyStart;
+            RedisReply r = new RedisReply();
+            r.kind = prefix == 43 ? RedisReply.STR : RedisReply.ERROR;
+            r.str = rest;
+            r.len = rest.Length;
+            status = 1;
+            return r;
+        }
+        if (prefix == 58 || prefix == 36) {
+            string rest = this.sliceBytes(this.inhead + 1, lineLen - 1);
+            long number = 0;
+            if (!RedisClient.tryProtocolInteger(rest, out number)) {
+                this.failProtocol("invalid RESP integer");
+                status = -1;
+                return this.protocolFailure();
+            }
+            if (prefix == 58) {
+                if (!budget.AdmitPayload(8)) {
+                    this.failProtocol("RESP reply payload budget exceeded");
+                    status = -1;
+                    return this.protocolFailure();
+                }
+                this.inhead = bodyStart;
+                RedisReply r = new RedisReply();
+                r.kind = RedisReply.INT;
+                r.integer64 = number;
+                r.integer = (int)r.integer64;
+                status = 1;
+                return r;
+            }
+            if (number == -1) {
+                this.inhead = bodyStart;
+                RedisReply r = new RedisReply();
+                r.kind = RedisReply.NIL;
+                status = 1;
+                return r;
+            }
+            if (number < -1 || number > 536870912) {
+                this.failProtocol("bulk string length outside -1..536870912 limit");
+                status = -1;
+                return this.protocolFailure();
+            }
+            int blen = (int)number;
+            if (this.intail - bodyStart < blen + 2) { return null; }
+            if (!budget.AdmitPayload(blen)) {
+                this.failProtocol("RESP reply payload budget exceeded");
+                status = -1;
+                return this.protocolFailure();
+            }
+            if (this.inbuf[bodyStart + blen] != 13 || this.inbuf[bodyStart + blen + 1] != 10) {
+                this.failProtocol("invalid bulk string trailer");
+                status = -1;
+                return this.protocolFailure();
+            }
+            string data = this.sliceBytes(bodyStart, blen);
+            this.inhead = bodyStart + blen + 2;
+            RedisReply r = new RedisReply();
+            r.kind = RedisReply.BULK;
+            r.str = data;
+            r.len = blen;
+            status = 1;
+            return r;
+        }
+        this.failProtocol("unknown RESP type");
+        status = -1;
+        return this.protocolFailure();
+    }
+
     async RedisReply readReply() {
         RedisReplyBudget budget = new RedisReplyBudget(this.maxReplyPayloadBytes, this.maxReplyNodes);
         if (!budget.AdmitNodes(1)) {
@@ -505,6 +640,9 @@ public partial class RedisClient {
     }
 
     async RedisReply readReplyAtDepth(int arrayDepth, RedisReplyBudget budget) {
+        int leafStatus = 0;
+        RedisReply fastLeaf = this.tryReadLeafSync(budget, out leafStatus);
+        if (leafStatus != 0) { return fastLeaf; }
         string line = await this.readLine(budget);
         if (line == null) { return this.protocolFailure(); }
         if (line.Length == 0) {
@@ -548,8 +686,18 @@ public partial class RedisClient {
                 this.failProtocol("RESP reply payload budget exceeded");
                 return this.protocolFailure();
             }
-            string data = await this.readBulk(blen);
-            if (data == null) { return this.protocolFailure(); }
+            string data = null;
+            if (this.intail - this.inhead >= blen + 2) {
+                if (this.inbuf[this.inhead + blen] != 13 || this.inbuf[this.inhead + blen + 1] != 10) {
+                    this.failProtocol("invalid bulk string trailer");
+                    return this.protocolFailure();
+                }
+                data = this.sliceBytes(this.inhead, blen);
+                this.inhead = this.inhead + blen + 2;
+            } else {
+                data = await this.readBulk(blen);
+                if (data == null) { return this.protocolFailure(); }
+            }
             r.kind = RedisReply.BULK;
             r.str = data;
             r.len = blen;
@@ -573,7 +721,11 @@ public partial class RedisClient {
             r.kind = RedisReply.ARRAY;
             r.items = new List<RedisReply>(Math.Min(count, 256));
             for (int i = 0; i < count; i = i + 1) {
-                RedisReply child = await this.readReplyAtDepth(arrayDepth + 1, budget);
+                int childStatus = 0;
+                RedisReply child = this.tryReadLeafSync(budget, out childStatus);
+                if (childStatus == 0) {
+                    child = await this.readReplyAtDepth(arrayDepth + 1, budget);
+                }
                 if (!this.connected) { return child; }
                 r.items.Add(child);
             }
@@ -603,8 +755,14 @@ public partial class RedisClient {
         return true;
     }
 
-    static StringBuilder BuildRespPrefix(List<string> args, int totalCount) {
-        StringBuilder sb = new StringBuilder();
+    StringBuilder buildRespPrefix(List<string> args, int totalCount) {
+        StringBuilder sb = this.cmdSb;
+        if (sb == null) {
+            sb = new StringBuilder();
+            this.cmdSb = sb;
+        } else {
+            sb.Clear();
+        }
         sb.Append("*");
         sb.Append(totalCount);
         sb.Append("\r\n");
@@ -711,7 +869,9 @@ public partial class RedisClient {
             this.lastError = "connection closed";
             return RedisClient.makeErrorReply("connection closed");
         }
-        string payload = RedisClient.BuildRespPrefix(args, args.Count).ToString();
+        StringBuilder sb = this.buildRespPrefix(args, args.Count);
+        string payload = sb.ToString();
+        if (sb.Length > 65536) { this.cmdSb = null; }
         int expected = payload.Length;
         int sent = await this.sendStringExact(payload, expected);
         if (!this.connected || sent <= 0) {
@@ -767,17 +927,22 @@ public partial class RedisClient {
             this.lastError = "connection closed";
             return RedisClient.makeErrorReply("connection closed");
         }
-        StringBuilder sb = RedisClient.BuildRespPrefix(prefixArgs, prefixArgs.Count + 1);
+        StringBuilder sb = this.buildRespPrefix(prefixArgs, prefixArgs.Count + 1);
         int blen = binaryArg != null ? binaryArg.Length : 0;
         sb.Append("$");
         sb.Append(blen);
         sb.Append("\r\n");
         string head = sb.ToString();
+        if (sb.Length > 65536) { this.cmdSb = null; }
         int hlen = head.Length;
         if (blen <= 65536) {
             // 中小二进制载荷合并为单次写入，避免 3 次 send/TLS 记录与 Linux 延迟确认抖动。
             int total = hlen + blen + 2;
-            byte[] frame = new byte[total + 1];
+            int need = total + 1;
+            if (this.txBuf == null || this.txBuf.Length < need || (this.txBuf.Length > 65536 && need <= 4096)) {
+                this.txBuf = new byte[need < 512 ? 512 : need];
+            }
+            byte[] frame = this.txBuf;
             NativeMemory.PutString((nint)frame, 0, head, hlen);
             if (blen > 0) {
                 NativeMemory.Copy((nint)frame + (nint)hlen, (nint)binaryArg, blen);

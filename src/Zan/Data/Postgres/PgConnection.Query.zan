@@ -63,7 +63,9 @@ public partial class PgConnection : IDbConnection {
 
     DbResult readResultsSync() {
         DbResult result = new DbResult();
-        List<int> colOids = new List<int>();
+        List<int> colOids = this.colOidsScratch;
+        if (colOids == null) { colOids = new List<int>(); this.colOidsScratch = colOids; }
+        colOids.Clear();
         this.hadError = false;
         this.sawParseComplete = false;
         this.lastSqlState = "";
@@ -74,8 +76,10 @@ public partial class PgConnection : IDbConnection {
             int t = this.msgType;
             int plen = this.msgLen - 4;
             if (t == 84) {
-                result = new DbResult();
-                colOids = new List<int>();
+                if (result.RowCount() > 0 || result.ColumnCount() > 0) {
+                    result = new DbResult();
+                }
+                colOids.Clear();
                 PgWire.ReadRowDescription(result, pay, plen, colOids);
             } else if (t == 90) {
                 if (plen > 0) { this.inTxn = pay[0] != 73; }
@@ -88,19 +92,28 @@ public partial class PgConnection : IDbConnection {
 
     async DbResult readResultsAsync() {
         DbResult result = new DbResult();
-        List<int> colOids = new List<int>();
+        List<int> colOids = this.colOidsScratch;
+        if (colOids == null) { colOids = new List<int>(); this.colOidsScratch = colOids; }
+        colOids.Clear();
         this.hadError = false;
         this.sawParseComplete = false;
         this.lastSqlState = "";
         this.lastCommandTag = "";
         while (true) {
-            byte[] pay = await this.recvMessageAsync();
-            if (pay == null) { this.markReadEof(); return result; }
+            int fastStatus = 0;
+            byte[] pay = this.tryRecvMessageFromPipe(out fastStatus);
+            if (fastStatus < 0) { this.markReadEof(); return result; }
+            if (fastStatus == 0) {
+                pay = await this.recvMessageAsync();
+                if (pay == null) { this.markReadEof(); return result; }
+            }
             int t = this.msgType;
             int plen = this.msgLen - 4;
             if (t == 84) {
-                result = new DbResult();
-                colOids = new List<int>();
+                if (result.RowCount() > 0 || result.ColumnCount() > 0) {
+                    result = new DbResult();
+                }
+                colOids.Clear();
                 PgWire.ReadRowDescription(result, pay, plen, colOids);
             } else if (t == 90) {
                 if (plen > 0) { this.inTxn = pay[0] != 73; }
@@ -116,8 +129,7 @@ public partial class PgConnection : IDbConnection {
         if (!this.connected) { this.lastError = "not connected"; return false; }
         this.lastError = "";
         this.lastAffected = 0;
-        byte[] b = PgWire.strToBytes(sql, sql.Length);
-        if (this.sendMessageSync(81, b, sql.Length + 1) <= 0) {
+        if (this.sendSimpleQueryFrameSync(sql) <= 0) {
             this.connected = false;
             this.lastError = "cannot send the query";
             return false;
@@ -175,7 +187,9 @@ public partial class PgConnection : IDbConnection {
         this.pendingStmtSql = "";
         this.pendingStmtName = "";
         this.pendingStmtHit = false;
-        List<string> vals = new List<string>();
+        List<string> vals = this.paramValsScratch;
+        if (vals == null) { vals = new List<string>(); this.paramValsScratch = vals; }
+        vals.Clear();
         int n = prms != null ? prms.Count() : 0;
         if (n > 65535) {
             this.lastError = "too many parameters for PostgreSQL Bind";
@@ -283,6 +297,7 @@ public partial class PgConnection : IDbConnection {
         // 5. Sync ('S')
         this.put8(83);
         this.put32(4);
+        vals.Clear();
         return true;
     }
 
@@ -336,8 +351,7 @@ public partial class PgConnection : IDbConnection {
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            byte[] b = PgWire.strToBytes(sql, sql.Length);
-            if (await this.sendMessageAsync(81, b, sql.Length + 1) <= 0) {
+            if (await this.sendSimpleQueryFrameAsync(sql) <= 0) {
                 this.connected = false;
                 this.lastError = sendErr;
                 this.fail();
@@ -374,8 +388,7 @@ public partial class PgConnection : IDbConnection {
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            byte[] b = PgWire.strToBytes(sql, sql.Length);
-            if (await this.sendMessageAsync(81, b, sql.Length + 1) <= 0) {
+            if (await this.sendSimpleQueryFrameAsync(sql) <= 0) {
                 this.die("cannot send the statement"); this.fail();
             }
             await this.readResultsAsync();
@@ -441,8 +454,7 @@ public partial class PgConnection : IDbConnection {
             if (!this.connected) { this.lastError = "not connected"; this.fail(); }
             this.lastError = "";
             this.lastAffected = 0;
-            byte[] b = PgWire.strToBytes(sql, sql.Length);
-            if (await this.sendMessageAsync(81, b, sql.Length + 1) <= 0) {
+            if (await this.sendSimpleQueryFrameAsync(sql) <= 0) {
                 this.die("cannot send transaction command"); this.fail();
             }
             await this.readResultsAsync();
@@ -480,6 +492,13 @@ public partial class PgConnection : IDbConnection {
         this.connected = false;
         this.ClearStmtCache();
         this.DisposeReadPipe();
+        this.syncInBuf = null;
+        this.syncInHead = 0;
+        this.syncInTail = 0;
+        this.payBuf = null;
+        this.msgBuf = null;
+        if (this.colOidsScratch != null) { this.colOidsScratch.Clear(); }
+        if (this.paramValsScratch != null) { this.paramValsScratch.Clear(); }
         nint s = this.sock;
         TlsStream t = this.tls;
         TlsEngine st = this.syncTls;

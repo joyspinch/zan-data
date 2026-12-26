@@ -70,6 +70,13 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     // 消息构造器（单连接内串行使用）
     byte[] bb;
     int bp;
+    byte[] payBuf;
+    byte[] msgBuf;
+    byte[] syncInBuf;
+    int syncInHead;
+    int syncInTail;
+    List<int> colOidsScratch;
+    List<string> paramValsScratch;
     object syncLock;
     bool busy;
     Queue<AsyncGate> waiters;
@@ -183,6 +190,13 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         this.backendSecret = 0;
         this.bb = null;
         this.bp = 0;
+        this.payBuf = null;
+        this.msgBuf = null;
+        this.syncInBuf = null;
+        this.syncInHead = 0;
+        this.syncInTail = 0;
+        this.colOidsScratch = new List<int>();
+        this.paramValsScratch = new List<string>();
         this.syncLock = new object();
         this.hdrBuf = new byte[6];
         this.readPipe = null;
@@ -209,10 +223,32 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
 
     // 消息构造器
 
-    // 准备容量为 cap 字节的新构造缓冲。
+    // 准备容量为 cap 字节的构造缓冲（连接内复用，大缓冲回落时收缩）。
     void begin(int cap) {
-        this.bb = new byte[cap + 1];
+        int need = cap + 1;
+        if (this.bb == null || this.bb.Length < need || (this.bb.Length > 65536 && need <= 4096)) {
+            int alloc = need < 256 ? 256 : need;
+            this.bb = new byte[alloc];
+        }
         this.bp = 0;
+    }
+
+    byte[] ensurePayBuf(int plen) {
+        int need = plen + 1;
+        if (this.payBuf == null || this.payBuf.Length < need || (this.payBuf.Length > 65536 && need <= 4096)) {
+            int alloc = need < 1024 ? 1024 : need;
+            this.payBuf = new byte[alloc];
+        }
+        return this.payBuf;
+    }
+
+    byte[] ensureMsgBuf(int len) {
+        int need = len + 6;
+        if (this.msgBuf == null || this.msgBuf.Length < need || (this.msgBuf.Length > 65536 && need <= 4096)) {
+            int alloc = need < 256 ? 256 : need;
+            this.msgBuf = new byte[alloc];
+        }
+        return this.msgBuf;
     }
 
     void put8(int v) {
@@ -237,9 +273,10 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     // 追加字符串字节（不带 NUL）。
     void putRaw(string s) {
         int n = s.Length;
-        int i = 0;
-        for (; i < n; i = i + 1) { this.bb[this.bp + i] = (byte)(s[i] & 255); }
-        this.bp = this.bp + n;
+        if (n > 0) {
+            NativeMemory.PutString((nint)this.bb, this.bp, s, n);
+            this.bp = this.bp + n;
+        }
     }
 
     // 追加字符串 + NUL 终止符。
@@ -249,9 +286,10 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     }
 
     void putBytes(byte[] b, int len) {
-        int i = 0;
-        for (; i < len; i = i + 1) { this.bb[this.bp + i] = (byte)(b[i] & 255); }
-        this.bp = this.bp + len;
+        if (len > 0) {
+            NativeMemory.Copy((nint)this.bb + (nint)this.bp, (nint)b, len);
+            this.bp = this.bp + len;
+        }
     }
 
     // 同步 IO（阻塞套接字；TLS 时直接驱动 TlsEngine）
@@ -308,25 +346,42 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         return len;
     }
 
-    // 恰好读取 need 字节到 dst 的 off 处；对端关闭或致命错误返回不足。
+    // 恰好读取 need 字节到 dst 的 off 处（经 16 KiB 连接读缓冲合批系统调用）；对端关闭或致命错误返回不足。
     int recvExactSync(byte[] dst, int off, int need) {
         if (need <= 0) { return 0; }
         if (this.syncTls == null && this.tls != null) {
             this.lastError = "cannot perform sync I/O on async TLS connection";
             return 0;
         }
+        if (this.syncInBuf == null) {
+            this.syncInBuf = new byte[16385];
+            this.syncInHead = 0;
+            this.syncInTail = 0;
+        }
         int got = 0;
-        byte[] tmp = new byte[need + 1];
         while (got < need) {
+            int avail = this.syncInTail - this.syncInHead;
+            if (avail > 0) {
+                int take = need - got;
+                if (take > avail) { take = avail; }
+                NativeMemory.Copy((nint)dst + (nint)(off + got), (nint)this.syncInBuf + (nint)this.syncInHead, take);
+                this.syncInHead = this.syncInHead + take;
+                if (this.syncInHead == this.syncInTail) {
+                    this.syncInHead = 0;
+                    this.syncInTail = 0;
+                }
+                got = got + take;
+                if (got >= need) { break; }
+            }
             int n;
             if (this.syncTls != null) {
-                n = this.tlsRecvSync(tmp, need - got);
+                n = this.tlsRecvSync(this.syncInBuf, 16384);
             } else {
-                n = Socket.Recv(this.sock, tmp, need - got);
+                n = Socket.Recv(this.sock, this.syncInBuf, 16384);
             }
             if (n <= 0) { return got; }
-            NativeMemory.Copy((nint)dst + (nint)(off + got), (nint)tmp, n);
-            got = got + n;
+            this.syncInHead = 0;
+            this.syncInTail = n;
         }
         return got;
     }
@@ -358,19 +413,37 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     // 发一条前端消息：类型字节 + 大端长度（含自身，不含类型）。
     int sendMessageSync(int type, byte[] pay, int len) {
         if (len < 0 || (len > 0 && pay == null)) { return -1; }
-        byte[] buf = new byte[len + 6];
+        byte[] buf = this.ensureMsgBuf(len);
         buf[0] = (byte)(type & 255);
         int total = len + 4;
         buf[1] = (byte)((total >> 24) & 255);
         buf[2] = (byte)((total >> 16) & 255);
         buf[3] = (byte)((total >> 8) & 255);
         buf[4] = (byte)(total & 255);
-        int i = 0;
-        for (; i < len; i = i + 1) { buf[5 + i] = (byte)(pay[i] & 255); }
+        if (len > 0) {
+            NativeMemory.Copy((nint)buf + (nint)5, (nint)pay, len);
+        }
         return this.sendRawSync(buf, len + 5);
     }
 
-    // 收一条后端消息：类型字节 + 大端长度。负载存入 pay，
+    int sendSimpleQueryFrameSync(string sql) {
+        int slen = sql.Length;
+        int len = slen + 1;
+        byte[] buf = this.ensureMsgBuf(len);
+        buf[0] = (byte)81;  // 'Q'
+        int total = len + 4;
+        buf[1] = (byte)((total >> 24) & 255);
+        buf[2] = (byte)((total >> 16) & 255);
+        buf[3] = (byte)((total >> 8) & 255);
+        buf[4] = (byte)(total & 255);
+        if (slen > 0) {
+            NativeMemory.PutString((nint)buf, 5, sql, slen);
+        }
+        buf[5 + slen] = (byte)0;
+        return this.sendRawSync(buf, len + 5);
+    }
+
+    // 收一条后端消息：类型字节 + 大端长度。负载存入复用缓冲 payBuf，
     // 长度记入 msgLen（含长度域自身）。连接关闭返回 null。
     byte[] recvMessageSync() {
         byte[] hdr = this.hdrBuf;
@@ -383,7 +456,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (blen < 4 || blen > 1073741824) { return null; }
         this.msgLen = blen;
         int plen = blen - 4;
-        byte[] pay = new byte[plen + 1];
+        byte[] pay = this.ensurePayBuf(plen);
         if (plen > 0) {
             int g2 = this.recvExactSync(pay, 0, plen);
             if (g2 < plen) { return null; }
@@ -403,7 +476,15 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (this.tls != null) {
             int have = 0;
             while (have < need) {
-                int read = await this.tls.RecvBytesAsync(dst, off + have, need - have);
+                nint ptr = (nint)dst + (nint)(off + have);
+                int rem = need - have;
+                int syncRead = this.tls.TryRecvPtrSync(ptr, rem);
+                if (syncRead > 0) {
+                    have = have + syncRead;
+                    continue;
+                }
+                if (syncRead == 0 || syncRead == -2) { return have; }
+                int read = await this.tls.RecvPtrAsync(ptr, rem);
                 if (read <= 0) { return have; }
                 have = have + read;
             }
@@ -447,16 +528,66 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
 
     async int sendMessageAsync(int type, byte[] pay, int len) {
         if (len < 0 || (len > 0 && pay == null)) { return -1; }
-        byte[] buf = new byte[len + 6];
+        byte[] buf = this.ensureMsgBuf(len);
         buf[0] = (byte)(type & 255);
         int total = len + 4;
         buf[1] = (byte)((total >> 24) & 255);
         buf[2] = (byte)((total >> 16) & 255);
         buf[3] = (byte)((total >> 8) & 255);
         buf[4] = (byte)(total & 255);
-        int i = 0;
-        for (; i < len; i = i + 1) { buf[5 + i] = (byte)(pay[i] & 255); }
+        if (len > 0) {
+            NativeMemory.Copy((nint)buf + (nint)5, (nint)pay, len);
+        }
         return await this.sendRawAsync(buf, len + 5);
+    }
+
+    async int sendSimpleQueryFrameAsync(string sql) {
+        int slen = sql.Length;
+        int len = slen + 1;
+        byte[] buf = this.ensureMsgBuf(len);
+        buf[0] = (byte)81;  // 'Q'
+        int total = len + 4;
+        buf[1] = (byte)((total >> 24) & 255);
+        buf[2] = (byte)((total >> 16) & 255);
+        buf[3] = (byte)((total >> 8) & 255);
+        buf[4] = (byte)(total & 255);
+        if (slen > 0) {
+            NativeMemory.PutString((nint)buf, 5, sql, slen);
+        }
+        buf[5 + slen] = (byte)0;
+        return await this.sendRawAsync(buf, len + 5);
+    }
+
+    // 同步快路径：当完整 PG 后端消息已在 readPipe 中时零协程帧直接取出。
+    // status: 1 = 成功, 0 = 缓冲不足需回退异步收包, -1 = 协议帧长度非法。
+    byte[] tryRecvMessageFromPipe(out int status) {
+        status = 0;
+        if (this.tls != null) { return null; }
+        IoPipe pipe = this.readPipe;
+        if (pipe == null) { return null; }
+        int avail = pipe.ReadableBytes();
+        if (avail < 5) { return null; }
+        byte[] hdr = this.hdrBuf;
+        if (hdr == null) { hdr = new byte[6]; this.hdrBuf = hdr; }
+        pipe.Peek(0, hdr, 0, 5);
+        int mtype = hdr[0] & 255;
+        int blen = ((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
+            | ((hdr[3] & 255) << 8) | (hdr[4] & 255);
+        if (blen < 4 || blen > 1073741824) {
+            status = -1;
+            return null;
+        }
+        int plen = blen - 4;
+        if (avail - 5 < plen) { return null; }
+        pipe.AdvanceReader(5);
+        this.msgType = mtype;
+        this.msgLen = blen;
+        byte[] pay = this.ensurePayBuf(plen);
+        if (plen > 0) {
+            pipe.Read(pay, 0, plen);
+        }
+        status = 1;
+        return pay;
     }
 
     async byte[] recvMessageAsync() {
@@ -470,7 +601,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (blen < 4 || blen > 1073741824) { return null; }
         this.msgLen = blen;
         int plen = blen - 4;
-        byte[] pay = new byte[plen + 1];
+        byte[] pay = this.ensurePayBuf(plen);
         if (plen > 0) {
             int g2 = await this.recvExactAsync(pay, 0, plen);
             if (g2 < plen) { return null; }
@@ -556,7 +687,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         int sn = Socket.Send(this.sock, req, 8);
         if (sn < 8) { return 0; }
         byte[] rsp = new byte[2];
-        int got = this.recvExactSync(rsp, 0, 1);
+        int got = Socket.Recv(this.sock, rsp, 1);
         if (got < 1) { return 0; }
         return rsp[0] & 255;
     }
@@ -578,6 +709,8 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     // await，因此不走 TlsStream（其收发皆异步），与 SqlServer
     // 驱动的带内升级同一招法。
     bool tlsUpgradeSync() {
+        this.syncInHead = 0;
+        this.syncInTail = 0;
         List<X509Certificate> trust = null;
         if (this.sslRootCert.Length > 0) {
             trust = TlsContext.ReadTrustBundle(this.sslRootCert, true);
