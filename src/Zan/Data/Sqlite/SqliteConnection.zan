@@ -521,20 +521,22 @@ public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSes
             // 情况阻塞 reactor 一个 step + 一片。
             step = await sqlite3_step(stmt);
             long sliceStart = Stopwatch.GetMicroseconds();
+            long prevUs = sliceStart;
             bool inline = true;
             while (step == 100) {
                 AppendCurrentRow(result, stmt, colCount);
                 if (inline) {
-                    long t0 = Stopwatch.GetMicroseconds();
                     step = sqlite3_step(stmt);
                     long t1 = Stopwatch.GetMicroseconds();
-                    if (t1 - t0 > SqliteConnection.InlineStepUs
+                    if (t1 - prevUs > SqliteConnection.InlineStepUs
                         || t1 - sliceStart > SqliteConnection.InlineSliceUs) {
                         inline = false;
                     }
+                    prevUs = t1;
                 } else {
                     step = await sqlite3_step(stmt);
                     sliceStart = Stopwatch.GetMicroseconds();
+                    prevUs = sliceStart;
                     inline = true;
                 }
             }

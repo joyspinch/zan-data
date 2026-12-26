@@ -545,6 +545,7 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         Socket.SetNonBlocking(this.sock);
         int cr = await Socket.ConnectAsync(this.sock, host, port);
         if (cr < 0) { this.lastError = "connect failed: " + Convert.ToString(cr); return false; }
+        Socket.SetNoDelay(this.sock);
 
         byte[] hs = await this.readPacket();
         if (hs == null || this.lastLen < 1) { this.lastError = "no handshake from server"; return false; }

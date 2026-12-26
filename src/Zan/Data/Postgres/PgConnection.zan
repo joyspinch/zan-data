@@ -630,6 +630,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             this.sock = -1;
             return false;
         }
+        Socket.SetNoDelay(this.sock);
         if (this.sslMode != 0) {
             int rsp = this.sslNegotiateSync();
             if (rsp == 83) {  // 'S'
@@ -697,6 +698,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             this.sock = -1;
             return false;
         }
+        Socket.SetNoDelay(this.sock);
         if (this.sslMode != 0) {
             int rsp = await this.sslNegotiateAsync();
             if (rsp == 83) {  // 'S'

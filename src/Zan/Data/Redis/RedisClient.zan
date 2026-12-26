@@ -222,6 +222,7 @@ public partial class RedisClient {
             c.sock = -1;
             return null;
         }
+        Socket.SetNoDelay(c.sock);
         if (secure) {
             TlsContext tlsCtx = TlsContext.CreateClient();
             if (tlsCtx == null) {
@@ -773,14 +774,29 @@ public partial class RedisClient {
         sb.Append("\r\n");
         string head = sb.ToString();
         int hlen = head.Length;
-        if (await this.sendStringExact(head, hlen) != hlen) {
-            return RedisClient.makeErrorReply("connection closed");
-        }
-        if (blen > 0 && await this.sendBytesExact(binaryArg, blen) != blen) {
-            return RedisClient.makeErrorReply("connection closed");
-        }
-        if (await this.sendStringExact("\r\n", 2) != 2) {
-            return RedisClient.makeErrorReply("connection closed");
+        if (blen <= 65536) {
+            // 中小二进制载荷合并为单次写入，避免 3 次 send/TLS 记录与 Linux 延迟确认抖动。
+            int total = hlen + blen + 2;
+            byte[] frame = new byte[total + 1];
+            NativeMemory.PutString((nint)frame, 0, head, hlen);
+            if (blen > 0) {
+                NativeMemory.Copy((nint)frame + (nint)hlen, (nint)binaryArg, blen);
+            }
+            frame[hlen + blen] = (byte)13;
+            frame[hlen + blen + 1] = (byte)10;
+            if (await this.sendBytesExact(frame, total) != total) {
+                return RedisClient.makeErrorReply("connection closed");
+            }
+        } else {
+            if (await this.sendStringExact(head, hlen) != hlen) {
+                return RedisClient.makeErrorReply("connection closed");
+            }
+            if (blen > 0 && await this.sendBytesExact(binaryArg, blen) != blen) {
+                return RedisClient.makeErrorReply("connection closed");
+            }
+            if (await this.sendStringExact("\r\n", 2) != 2) {
+                return RedisClient.makeErrorReply("connection closed");
+            }
         }
         RedisReply r = await this.readReply();
         if (r.IsError()) { this.lastError = r.str; }

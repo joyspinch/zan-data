@@ -158,31 +158,41 @@ public partial class PgConnection : IDbConnection {
         return result.RowCount() > 0 ? result.GetString(0, 0) : "";
     }
 
-    void buildParseFrame(string dollarSql) {
-        this.begin(8 + dollarSql.Length);
-        this.putCstr("");
-        this.putCstr(dollarSql);
-        this.put16(0);
-    }
-
-    bool buildBindFrame(DbParams prms) {
+    // 将扩展查询 5 帧（Parse/Bind/Describe/Execute/Sync）打包为单一连续缓冲，
+    // 一次 send/TLS 记录发出，消除 5 次系统调用与 Linux Nagle/Delayed-ACK 延迟。
+    bool buildExtendedBatch(string dollarSql, DbParams prms) {
         List<string> vals = new List<string>();
-        long sizeL = 64L;
         int n = prms != null ? prms.Count() : 0;
         if (n > 65535) {
             this.lastError = "too many parameters for PostgreSQL Bind";
             return false;
         }
+        long bindPayL = 10L;
         for (int i = 0; i < n; i = i + 1) {
-            string t = prms.IsNull(i) ? "" : prms.AsText(i);
+            bool isNull = prms.IsNull(i);
+            string t = isNull ? "" : prms.AsText(i);
             vals.Add(t);
-            sizeL = sizeL + (long)t.Length + 4L;
-            if (sizeL > 2147483600L) {
+            bindPayL = bindPayL + 4L + (isNull ? 0L : (long)t.Length);
+            if (bindPayL > 2147483400L) {
                 this.lastError = "PostgreSQL Bind payload too large";
                 return false;
             }
         }
-        this.begin((int)sizeL);
+        long totalL = 36L + (long)dollarSql.Length + bindPayL;
+        if (totalL > 2147483500L) {
+            this.lastError = "PostgreSQL Bind payload too large";
+            return false;
+        }
+        this.begin((int)totalL);
+        // 1. Parse ('P')
+        this.put8(80);
+        this.put32(8 + dollarSql.Length);
+        this.putCstr("");
+        this.putCstr(dollarSql);
+        this.put16(0);
+        // 2. Bind ('B')
+        this.put8(66);
+        this.put32((int)bindPayL + 4);
         this.putCstr("");
         this.putCstr("");
         this.put16(1);
@@ -198,31 +208,25 @@ public partial class PgConnection : IDbConnection {
             }
         }
         this.put16(0);
+        // 3. Describe Portal ('D')
+        this.put8(68);
+        this.put32(6);
+        this.put8(80);  // 'P'
+        this.putCstr("");
+        // 4. Execute ('E')
+        this.put8(69);
+        this.put32(9);
+        this.putCstr("");
+        this.put32(0);
+        // 5. Sync ('S')
+        this.put8(83);
+        this.put32(4);
         return true;
     }
 
-    void buildDescribePortalFrame() {
-        this.begin(4);
-        this.put8(80);  // 'P'
-        this.putCstr("");
-    }
-
-    void buildExecuteFrame() {
-        this.begin(6);
-        this.putCstr("");
-        this.put32(0);
-    }
-
     bool sendExtendedSync(string dollarSql, DbParams prms) {
-        this.buildParseFrame(dollarSql);
-        if (this.sendMessageSync(80, this.bb, this.bp) <= 0) { this.die("cannot send Parse"); return false; }
-        if (!this.buildBindFrame(prms)) { return false; }
-        if (this.sendMessageSync(66, this.bb, this.bp) <= 0) { this.die("cannot send Bind"); return false; }
-        this.buildDescribePortalFrame();
-        if (this.sendMessageSync(68, this.bb, this.bp) <= 0) { this.die("cannot send Describe"); return false; }
-        this.buildExecuteFrame();
-        if (this.sendMessageSync(69, this.bb, this.bp) <= 0) { this.die("cannot send Execute"); return false; }
-        if (this.sendMessageSync(83, this.bb, 0) <= 0) { this.die("cannot send Sync"); return false; }
+        if (!this.buildExtendedBatch(dollarSql, prms)) { return false; }
+        if (this.sendRawSync(this.bb, this.bp) <= 0) { this.die("cannot send extended query"); return false; }
         return true;
     }
 
@@ -304,15 +308,8 @@ public partial class PgConnection : IDbConnection {
     }
 
     async bool sendExtendedAsync(string dollarSql, DbParams prms) {
-        this.buildParseFrame(dollarSql);
-        if (await this.sendMessageAsync(80, this.bb, this.bp) <= 0) { this.die("cannot send Parse"); return false; }
-        if (!this.buildBindFrame(prms)) { return false; }
-        if (await this.sendMessageAsync(66, this.bb, this.bp) <= 0) { this.die("cannot send Bind"); return false; }
-        this.buildDescribePortalFrame();
-        if (await this.sendMessageAsync(68, this.bb, this.bp) <= 0) { this.die("cannot send Describe"); return false; }
-        this.buildExecuteFrame();
-        if (await this.sendMessageAsync(69, this.bb, this.bp) <= 0) { this.die("cannot send Execute"); return false; }
-        if (await this.sendMessageAsync(83, this.bb, 0) <= 0) { this.die("cannot send Sync"); return false; }
+        if (!this.buildExtendedBatch(dollarSql, prms)) { return false; }
+        if (await this.sendRawAsync(this.bb, this.bp) <= 0) { this.die("cannot send extended query"); return false; }
         return true;
     }
 

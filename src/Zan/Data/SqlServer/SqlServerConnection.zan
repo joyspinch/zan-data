@@ -269,6 +269,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
             this.lastError = "cannot reach " + host + ":" + Convert.ToString(port);
             return false;
         }
+        Socket.SetNoDelay(this.sock);
 
         TdsBytes preloginMsg = TdsMessage.Prelogin(secure ? 1 : 2);
         bool sent = false;

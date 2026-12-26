@@ -228,6 +228,7 @@ public class MySqlSyncConnection : IDbConnection {
         if (this.sock < 0) { this.lastError = "socket create failed"; return false; }
         int cr = Socket.Connect(this.sock, host, port);
         if (cr != 0) { this.lastError = "connect failed: " + Convert.ToString(cr); return false; }
+        Socket.SetNoDelay(this.sock);
 
         // --- 读取并解析握手包（数据包序号 0） ---
         byte[] hs = this.readPacket();
