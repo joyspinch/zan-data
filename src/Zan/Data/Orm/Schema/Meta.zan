@@ -18,8 +18,23 @@ public class Meta {
     public string selList;
     private string selListMySql;
     private string selListMsSql;
+    private string quotedTableStd;
+    private string quotedTableMySql;
+    private string quotedTableMsSql;
     public int PkColumnCount;
     public Col SinglePkCol;
+    private Col lastPkCol;
+    internal Col IdentCol;
+    internal string[] ColNames;
+    internal string[] FieldNames;
+    internal int[] FieldIdxs;
+    internal int[] TyCodes;
+    internal bool AllFieldsIndexed;
+    internal string[] NonIdentColNames;
+    internal int[] NonIdentColKinds;
+    private string insertOneSqlStd;
+    private string insertOneSqlMySql;
+    private string insertOneSqlMsSql;
     public Col SoftDeleteCol;
     public Col CreateAtCol;
     public Col UpdateAtCol;
@@ -35,8 +50,23 @@ public class Meta {
         this.selList = "";
         this.selListMySql = "";
         this.selListMsSql = "";
+        this.quotedTableStd = "";
+        this.quotedTableMySql = "";
+        this.quotedTableMsSql = "";
         this.PkColumnCount = 0;
         this.SinglePkCol = null;
+        this.lastPkCol = null;
+        this.IdentCol = null;
+        this.ColNames = null;
+        this.FieldNames = null;
+        this.FieldIdxs = null;
+        this.TyCodes = null;
+        this.AllFieldsIndexed = false;
+        this.NonIdentColNames = null;
+        this.NonIdentColKinds = null;
+        this.insertOneSqlStd = "";
+        this.insertOneSqlMySql = "";
+        this.insertOneSqlMsSql = "";
         this.SoftDeleteCol = null;
         this.CreateAtCol = null;
         this.UpdateAtCol = null;
@@ -202,21 +232,82 @@ public class Meta {
     // 封存元数据：<see cref="Seal"/> 之后的构建调用一律
     // 抛异常。生成的代码在元数据建成并发布到静态缓存前调用它，
     // 保证运行期描述不会被后续代码悄悄改形。
+    private string BuildInsertOneSql(int p, string qtbl, string[] colNames) {
+        if (colNames == null || colNames.Length == 0) { return ""; }
+        StringBuilder sb = new StringBuilder(64 + colNames.Length * 16);
+        sb.Append("INSERT INTO ");
+        sb.Append(qtbl);
+        sb.Append(" (");
+        for (int i = 0; i < colNames.Length; i = i + 1) {
+            if (i > 0) { sb.Append(", "); }
+            sb.Append(Dialect.QuoteIdentifier(p, colNames[i]));
+        }
+        sb.Append(") VALUES (?");
+        for (int i = 1; i < colNames.Length; i = i + 1) {
+            sb.Append(", ?");
+        }
+        sb.Append(")");
+        return sb.ToString();
+    }
+
     public Meta Seal() {
         this.selList = this.BuildSelectList(DbProvider.SQLite);
         this.selListMySql = this.BuildSelectList(DbProvider.MySQL);
         this.selListMsSql = this.BuildSelectList(DbProvider.SqlServer);
+        this.quotedTableStd = Dialect.QuoteIdentifier(DbProvider.SQLite, this.Table);
+        this.quotedTableMySql = Dialect.QuoteIdentifier(DbProvider.MySQL, this.Table);
+        this.quotedTableMsSql = Dialect.QuoteIdentifier(DbProvider.SqlServer, this.Table);
+        int colN = this.Cols.Count;
+        this.ColNames = new string[colN];
+        this.FieldNames = new string[colN];
+        this.FieldIdxs = new int[colN];
+        this.TyCodes = new int[colN];
+        bool allIndexed = true;
         int pkCount = 0;
         Col lastPk = null;
-        for (int i = 0; i < this.Cols.Count; i = i + 1) {
+        Col identCol = null;
+        int nonIdentN = 0;
+        for (int i = 0; i < colN; i = i + 1) {
             Col c = this.Cols[i];
+            this.ColNames[i] = c.Col;
+            this.FieldNames[i] = c.Field;
+            this.FieldIdxs[i] = c.FieldIdx;
+            this.TyCodes[i] = c.TyCode();
+            if (c.FieldIdx < 0) { allIndexed = false; }
             if (c.IsPk) {
                 pkCount = pkCount + 1;
                 lastPk = c;
             }
+            if (c.IsIdent && identCol == null) {
+                identCol = c;
+            }
+            if (!c.IsIdent) {
+                nonIdentN = nonIdentN + 1;
+            }
         }
+        this.AllFieldsIndexed = allIndexed;
         this.PkColumnCount = pkCount;
         this.SinglePkCol = pkCount == 1 ? lastPk : null;
+        this.lastPkCol = lastPk;
+        this.IdentCol = identCol;
+        if (nonIdentN > 0) {
+            string[] niNames = new string[nonIdentN];
+            int[] niKinds = new int[nonIdentN];
+            int k = 0;
+            for (int i = 0; i < colN; i = i + 1) {
+                Col c = this.Cols[i];
+                if (!c.IsIdent) {
+                    niNames[k] = c.Col;
+                    niKinds[k] = c.PKind();
+                    k = k + 1;
+                }
+            }
+            this.NonIdentColNames = niNames;
+            this.NonIdentColKinds = niKinds;
+            this.insertOneSqlStd = this.BuildInsertOneSql(DbProvider.SQLite, this.quotedTableStd, niNames);
+            this.insertOneSqlMySql = this.BuildInsertOneSql(DbProvider.MySQL, this.quotedTableMySql, niNames);
+            this.insertOneSqlMsSql = this.BuildInsertOneSql(DbProvider.SqlServer, this.quotedTableMsSql, niNames);
+        }
         Col sd = this.Find("is_delete");
         this.SoftDeleteCol = (sd != null && sd.Kind == 0) ? sd : null;
         Col ca = this.Find("create_at");
@@ -396,6 +487,22 @@ public class Meta {
         return this.SelectList(DbProvider.SQLite);
     }
 
+    internal string QuotedTable(int p) {
+        if (this.frozen) {
+            if (p == DbProvider.MySQL || p == DbProvider.MariaDB) { return this.quotedTableMySql; }
+            if (p == DbProvider.SqlServer) { return this.quotedTableMsSql; }
+            return this.quotedTableStd;
+        }
+        return Dialect.QuoteIdentifier(p, this.Table);
+    }
+
+    internal string InsertOneSql(int p) {
+        if (!this.frozen || this.NonIdentColNames == null || this.NonIdentColNames.Length == 0) { return ""; }
+        if (p == DbProvider.MySQL || p == DbProvider.MariaDB) { return this.insertOneSqlMySql; }
+        if (p == DbProvider.SqlServer) { return this.insertOneSqlMsSql; }
+        return this.insertOneSqlStd;
+    }
+
     // 主键列名（声明顺序）。
     public List<string> PkCols() {
         List<string> k = new List<string>();
@@ -408,6 +515,7 @@ public class Meta {
     // UPDATE ... WHERE 用的定位列：最后一个主键列，
     // 没有主键时为 null（与实体链的既有语义一致）。
     public Col PkCol() {
+        if (this.frozen) { return this.lastPkCol; }
         Col pk = null;
         for (int i = 0; i < this.Cols.Count; i = i + 1) {
             if (this.Cols[i].IsPk) { pk = this.Cols[i]; }

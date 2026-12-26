@@ -201,6 +201,9 @@ public partial class DeleteQuery<T> {
     }
 
     public int ExecuteAffrows() {
+        if (this.predicates == null || this.predicates.Count == 0) {
+            return this.inner.ExecuteAffrows();
+        }
         Delete run = this.inner.Snapshot();
         MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
             run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);
@@ -214,6 +217,9 @@ public partial class DeleteQuery<T> {
     }
 
     public async int ExecuteAffrowsAsync() {
+        if (this.predicates == null || this.predicates.Count == 0) {
+            return await this.inner.ExecuteAffrowsAsync();
+        }
         Delete run = this.inner.Snapshot();
         MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
             run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);

@@ -37,7 +37,7 @@ public class Insert {
     private string sql;
     private DbParams bound;
 
-    // 私有构造；统一经 <see cref="Create"/> 创建。
+    // 私有构造；统一经 <see cref="Create"/> 创建。可选列筛选与 upsert 列表按需懒分配。
     public Insert(IDbExecutor db, Meta meta) {
         if (meta == null) { throw new ArgumentNullException("meta"); }
         this.db = db;
@@ -45,16 +45,16 @@ public class Insert {
         this.tbl = meta.Table;
         this.rows = null;
         this.dicts = new List<DbValues>();
-        this.only = new List<string>();
-        this.skip = new List<string>();
-        this.conf = new List<string>();
-        this.acc = new List<string>();
-        this.gmx = new List<string>();
-        this.gmn = new List<string>();
+        this.only = null;
+        this.skip = null;
+        this.conf = null;
+        this.acc = null;
+        this.gmx = null;
+        this.gmn = null;
         this.upsert = false;
         this.nop = false;
         this.sql = "";
-        this.bound = new DbParams();
+        this.bound = null;
     }
 
     // 为实体创建一个空的 INSERT 构造器。
@@ -92,17 +92,39 @@ public class Insert {
     }
 
     // 只插入该列（可多次调用，与 Skip 互斥语义）。
-    public void Only(string c) { this.only.Add(this.meta.Require(c)); }
+    public void Only(string c) {
+        if (this.only == null) { this.only = new List<string>(); }
+        this.only.Add(this.meta.Require(c));
+    }
     // 跳过该列（可多次调用）。
-    public void Skip(string c) { this.skip.Add(this.meta.Require(c)); }
+    public void Skip(string c) {
+        if (this.skip == null) { this.skip = new List<string>(); }
+        this.skip.Add(this.meta.Require(c));
+    }
     // upsert：冲突时把该列更新为新值；键列缺省取主键。
-    public void OC(string c) { this.conf.Add(this.meta.Require(c)); this.upsert = true; }
+    public void OC(string c) {
+        if (this.conf == null) { this.conf = new List<string>(); }
+        this.conf.Add(this.meta.Require(c));
+        this.upsert = true;
+    }
     // upsert：冲突时该列累加（counter 语义）。
-    public void ACC(string c) { this.acc.Add(this.meta.Require(c)); this.upsert = true; }
+    public void ACC(string c) {
+        if (this.acc == null) { this.acc = new List<string>(); }
+        this.acc.Add(this.meta.Require(c));
+        this.upsert = true;
+    }
     // upsert：冲突时该列取更大值（GREATEST/max）。
-    public void GMX(string c) { this.gmx.Add(this.meta.Require(c)); this.upsert = true; }
+    public void GMX(string c) {
+        if (this.gmx == null) { this.gmx = new List<string>(); }
+        this.gmx.Add(this.meta.Require(c));
+        this.upsert = true;
+    }
     // upsert：冲突时该列取更小值。
-    public void GMN(string c) { this.gmn.Add(this.meta.Require(c)); this.upsert = true; }
+    public void GMN(string c) {
+        if (this.gmn == null) { this.gmn = new List<string>(); }
+        this.gmn.Add(this.meta.Require(c));
+        this.upsert = true;
+    }
     // upsert：冲突时什么都不改（DO NOTHING）。
     public void NOP() { this.nop = true; this.upsert = true; }
     // 动态列行数。
@@ -111,8 +133,9 @@ public class Insert {
     // 这一列是否进语句：Only 优先，其次自增列不写，
     // 最后看 Skip。
     public bool Use(string c, bool identity) {
-        if (this.only.Count > 0) { return Dialect.Has(this.only, c); }
+        if (this.only != null && this.only.Count > 0) { return Dialect.Has(this.only, c); }
         if (identity) { return false; }
+        if (this.skip == null || this.skip.Count == 0) { return true; }
         return !Dialect.Has(this.skip, c);
     }
 
@@ -184,7 +207,7 @@ public class Insert {
         updateCount = 0;
         if (!this.upsert) { return 0; }
         List<string> keys = this.conf;
-        if (keys.Count == 0) { keys = this.meta.PkCols(); }
+        if (keys == null || keys.Count == 0) { keys = this.meta.PkCols(); }
         if (keys.Count == 0) {
             throw new Exception(this.meta.Entity
                 + ": OnConflict needs key columns");
@@ -215,9 +238,9 @@ public class Insert {
         int[] modes = new int[metaCount];
         bool isSqlite = p == DbProvider.SQLite;
         int pgTblPrefixLen = pg ? (Insert.QuotedLen(p, this.tbl, out tmpSimple) + 1) : 0;
-        bool hasAcc = this.acc.Count > 0;
-        bool hasGmx = this.gmx.Count > 0;
-        bool hasGmn = this.gmn.Count > 0;
+        bool hasAcc = this.acc != null && this.acc.Count > 0;
+        bool hasGmx = this.gmx != null && this.gmx.Count > 0;
+        bool hasGmn = this.gmn != null && this.gmn.Count > 0;
         int bodyLen = 0;
         int n = 0;
         for (int i = 0; i < metaCount; i = i + 1) {
@@ -446,7 +469,7 @@ public class Insert {
     // SQL Server / DM 通用 MERGE INTO 语法生成（兼容普通覆盖、IfExistsDoNothing、SetIncr、SetMax、SetMin、多行批量）。
     private string BuildMergeSql(int p, string[] colNames, int colCount, int rowCount) {
         List<string> keys = this.conf;
-        if (keys.Count == 0) { keys = this.meta.PkCols(); }
+        if (keys == null || keys.Count == 0) { keys = this.meta.PkCols(); }
         if (keys.Count == 0) {
             throw new Exception(this.meta.Entity + ": OnConflict needs key columns");
         }
@@ -475,9 +498,9 @@ public class Insert {
             sb.Append("t."); sb.Append(qk); sb.Append(" = s."); sb.Append(qk);
         }
         if (!this.nop) {
-            bool hasAcc = this.acc.Count > 0;
-            bool hasGmx = this.gmx.Count > 0;
-            bool hasGmn = this.gmn.Count > 0;
+            bool hasAcc = this.acc != null && this.acc.Count > 0;
+            bool hasGmx = this.gmx != null && this.gmx.Count > 0;
+            bool hasGmn = this.gmn != null && this.gmn.Count > 0;
             StringBuilder upd = new StringBuilder(128);
             int n = 0;
             for (int c = 0; c < colCount; c = c + 1) {
@@ -578,7 +601,7 @@ public class Insert {
             batch.Names = new string[sourceWidth];
             batch.Positions = new int[sourceWidth];
             batch.Kinds = new int[sourceWidth];
-            bool noFilter = this.only.Count == 0 && this.skip.Count == 0;
+            bool noFilter = (this.only == null || this.only.Count == 0) && (this.skip == null || this.skip.Count == 0);
             for (int i = 0; i < sourceWidth; i++) {
                 string name = head[i].name;
                 if (!noFilter && !this.Use(name, false)) { continue; }
@@ -692,10 +715,55 @@ public class Insert {
     public int BuildRowsRange(int start, int count) { return this.BuildRange(false, start, count); }
     public int BuildRows() { return this.BuildRowsRange(0, this.RowCount()); }
 
+    private bool TryFastSingleDictInsert(int p, out string fastSql, out DbParams fastParams) {
+        fastSql = "";
+        fastParams = null;
+        if (this.upsert || this.only != null || this.skip != null) { return false; }
+        if (this.meta == null || !this.meta.frozen || this.tbl != this.meta.Table) { return false; }
+        string cachedSql = this.meta.InsertOneSql(p);
+        if (cachedSql.Length == 0) { return false; }
+        string[] expectedNames = this.meta.NonIdentColNames;
+        int[] expectedKinds = this.meta.NonIdentColKinds;
+        DbValues v = this.dicts[0];
+        List<DbValue> vItems = v.items;
+        int colCount = expectedNames.Length;
+        if (vItems.Count != colCount) { return false; }
+        for (int i = 0; i < colCount; i = i + 1) {
+            if (vItems[i].name != expectedNames[i]) { return false; }
+        }
+        DbParams ps = new DbParams();
+        ps.items.Reserve(colCount);
+        for (int k = 0; k < colCount; k = k + 1) {
+            DbValue dv = vItems[k];
+            int want = expectedKinds[k];
+            int vk = dv.kind;
+            if (vk == want || vk == DbParams.KindNull || want == DbParams.KindNull) {
+                if (vk == DbParams.KindInt) { ps.AddLong(dv.ival); }
+                else if (vk == DbParams.KindText) { ps.Add(dv.text); }
+                else if (vk == DbParams.KindDouble) { ps.AddDouble(dv.dval); }
+                else { ps.AddNull(); }
+            } else {
+                v.BindAs(ps, k, want);
+            }
+        }
+        fastSql = cachedSql;
+        fastParams = ps;
+        return true;
+    }
+
     private int ExecuteBatches(bool useDicts) {
         int total = useDicts ? this.dicts.Count : this.RowCount();
         if (total == 0) { return 0; }
         IDbExecutor exec = this.RequireDb();
+        if (useDicts && total == 1) {
+            string fastSql = "";
+            DbParams fastParams = null;
+            if (this.TryFastSingleDictInsert(exec.GetProvider(), out fastSql, out fastParams)) {
+                this.sql = fastSql;
+                this.bound = fastParams;
+                return exec.Execute(fastSql, fastParams);
+            }
+        }
         InsertBatch batch = this.Prepare(useDicts, total, true);
         if (batch == null) { return 0; }
         int aff = 0;
@@ -715,6 +783,15 @@ public class Insert {
         int total = useDicts ? this.dicts.Count : this.RowCount();
         if (total == 0) { return 0; }
         IDbExecutor exec = this.RequireDb();
+        if (useDicts && total == 1) {
+            string fastSql = "";
+            DbParams fastParams = null;
+            if (this.TryFastSingleDictInsert(exec.GetProvider(), out fastSql, out fastParams)) {
+                this.sql = fastSql;
+                this.bound = fastParams;
+                return await exec.ExecuteAsync(fastSql, fastParams);
+            }
+        }
         InsertBatch batch = this.Prepare(useDicts, total, true);
         if (batch == null) { return 0; }
         int aff = 0;
@@ -741,6 +818,7 @@ public class Insert {
 
     private Col FindIdentityCol() {
         if (this.meta == null) { return null; }
+        if (this.meta.frozen) { return this.meta.IdentCol; }
         for (int i = 0; i < this.meta.Cols.Count; i = i + 1) {
             Col c = this.meta.Cols[i];
             if (c.IsIdent) { return c; }

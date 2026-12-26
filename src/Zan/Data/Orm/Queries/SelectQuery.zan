@@ -24,29 +24,37 @@ public partial class SelectQuery<T> {
         this.db = db;
         this.meta = Meta.For<T>();
         this.inner = Select.Create(db, this.meta);
-        this.predicates = new List<Func<T, bool>>();
-        this.includeFields = new List<string>();
+        this.predicates = null;
+        this.includeFields = null;
     }
 
     public SelectQuery(IDbExecutor db, Meta meta) {
         this.db = db;
         this.meta = meta;
         this.inner = Select.Create(db, this.meta);
-        this.predicates = new List<Func<T, bool>>();
-        this.includeFields = new List<string>();
+        this.predicates = null;
+        this.includeFields = null;
+    }
+
+    internal bool HasIncludes() {
+        return this.includeFields != null && this.includeFields.Count > 0;
     }
 
     SelectQuery<T> Snapshot() {
         SelectQuery<T> copy = new SelectQuery<T>(this.db, this.meta);
         copy.inner = this.inner.Snapshot();
         copy.predicate = this.predicate;
-        if (this.predicates != null) {
+        if (this.predicates != null && this.predicates.Count > 0) {
+            copy.predicates = new List<Func<T, bool>>(this.predicates.Count);
             for (int i = 0; i < this.predicates.Count; i = i + 1) {
                 copy.predicates.Add(this.predicates[i]);
             }
         }
-        for (int i = 0; i < this.includeFields.Count; i = i + 1) {
-            copy.includeFields.Add(this.includeFields[i]);
+        if (this.includeFields != null && this.includeFields.Count > 0) {
+            copy.includeFields = new List<string>(this.includeFields.Count);
+            for (int i = 0; i < this.includeFields.Count; i = i + 1) {
+                copy.includeFields.Add(this.includeFields[i]);
+            }
         }
         copy.havingPredicate = this.havingPredicate;
         copy.navTypeInfo = this.navTypeInfo;
@@ -65,9 +73,8 @@ public partial class SelectQuery<T> {
     }
 
     public int CountPk() {
-        SelectQuery<T> query = this.Snapshot();
-        if (!query.UseClientWindow()) { return query.inner.CountPk(); }
-        return query.CountRows();
+        if (!this.UseClientWindow()) { return this.inner.CountPk(); }
+        return this.Snapshot().CountRows();
     }
 
     public async int CountPkAsync() {
@@ -574,8 +581,10 @@ public partial class SelectQuery<T> {
 
     // 编译器将直接字段选择器降为此调用。同一父表可能对应多个不同的外键。
     public SelectQuery<T> IncludeField(string name) {
-        for (int i = 0; i < this.includeFields.Count; i++) {
-            if (this.includeFields[i] == name) { return this; }
+        if (this.includeFields != null) {
+            for (int i = 0; i < this.includeFields.Count; i++) {
+                if (this.includeFields[i] == name) { return this; }
+            }
         }
         for (int i = 0; i < this.meta.Navs.Count; i++) {
             if (this.meta.Navs[i].Field != name) { continue; }
@@ -588,6 +597,7 @@ public partial class SelectQuery<T> {
                 throw new ArgumentException("Include requires a mapped integer key: " + name + "Id or " + name + "id");
             }
             this.navTypeInfo = target;
+            if (this.includeFields == null) { this.includeFields = new List<string>(); }
             this.includeFields.Add(name);
             return this;
         }
@@ -612,6 +622,7 @@ public partial class SelectQuery<T> {
     }
 
     public int Count() {
+        if (!this.UseClientWindow()) { return this.inner.Count(); }
         return this.Snapshot().CountRows();
     }
 

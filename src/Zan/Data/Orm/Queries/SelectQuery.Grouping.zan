@@ -112,7 +112,7 @@ public partial class SelectQuery<T> {
         this.Scan(this.GroupInput(), window);
         int total = 0;
         List<List<object>> page = this.PageGroups(window.Groups, false, out total);
-        if (this.includeFields.Count > 0 && page.Count > 0) {
+        if (this.HasIncludes() && page.Count > 0) {
             this.PopulateNavigationsBatch(this.Representatives(page));
         }
         for (int i = 0; i < page.Count; i = i + 1) {
@@ -128,7 +128,7 @@ public partial class SelectQuery<T> {
         await this.ScanAsync(this.GroupInput(), window);
         int total = 0;
         List<List<object>> page = this.PageGroups(window.Groups, false, out total);
-        if (this.includeFields.Count > 0 && page.Count > 0) {
+        if (this.HasIncludes() && page.Count > 0) {
             await this.PopulateNavigationsBatchAsync(this.Representatives(page));
         }
         for (int i = 0; i < page.Count; i = i + 1) {

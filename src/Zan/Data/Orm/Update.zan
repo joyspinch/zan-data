@@ -645,7 +645,10 @@ public class Update {
     public string BuildUpdate() {
         this.ApplySource();
         if (this.setBuf.Length == 0 || this.whereBuf.Length == 0) { return ""; }
-        string qtbl = Dialect.QuoteIdentifier(this.Provider(), this.tbl);
+        int p = this.Provider();
+        string qtbl = (this.meta.frozen && this.tbl == this.meta.Table)
+            ? this.meta.QuotedTable(p)
+            : Dialect.QuoteIdentifier(p, this.tbl);
         string sStr = this.setBuf.ToString();
         string wStr = this.whereBuf.ToString();
         int total = 7 + qtbl.Length + 5 + sStr.Length + 7 + wStr.Length;
@@ -669,18 +672,23 @@ public class Update {
         return this.db;
     }
 
+    private DbParams CombinedParams() {
+        if (this.wp.Count() == 0) { return this.sp; }
+        if (this.sp.Count() == 0) { return this.wp; }
+        return Dialect.Cat(this.sp, this.wp);
+    }
+
     // 执行并返回受影响行数。
     public int ExecuteAffrows() {
         string sql = this.BuildUpdate();
         if (sql.Length == 0) { return 0; }
-        return this.RequireDb().Execute(sql, Dialect.Cat(this.sp, this.wp));
+        return this.RequireDb().Execute(sql, this.CombinedParams());
     }
 
     // 异步执行并返回受影响行数。
     public async int ExecuteAffrowsAsync() {
         string sql = this.BuildUpdate();
         if (sql.Length == 0) { return 0; }
-        return await this.RequireDb().ExecuteAsync(sql,
-                                          Dialect.Cat(this.sp, this.wp));
+        return await this.RequireDb().ExecuteAsync(sql, this.CombinedParams());
     }
 }

@@ -394,6 +394,9 @@ public partial class UpdateQuery<T> {
     }
 
     public int ExecuteAffrows() {
+        if (this.predicates == null || this.predicates.Count == 0) {
+            return this.inner.ExecuteAffrows();
+        }
         Update run = this.inner.Snapshot();
         MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
             run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);
@@ -407,6 +410,9 @@ public partial class UpdateQuery<T> {
     }
 
     public async int ExecuteAffrowsAsync() {
+        if (this.predicates == null || this.predicates.Count == 0) {
+            return await this.inner.ExecuteAffrowsAsync();
+        }
         Update run = this.inner.Snapshot();
         MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
             run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);

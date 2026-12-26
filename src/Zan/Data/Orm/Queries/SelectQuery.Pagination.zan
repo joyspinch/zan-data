@@ -267,7 +267,7 @@ public partial class SelectQuery<T> {
             }
             List<T> raw = query.FetchRowsByPkIds(singlePk, ids);
             List<T> ordered = query.OrderRowsByPkIds(ids, raw);
-            if (query.includeFields.Count > 0 && ordered.Count > 0) {
+            if (query.HasIncludes() && ordered.Count > 0) {
                 query.PopulateNavigationsBatch(ordered);
             }
             return new PageResult<T>(ordered, total, page, pageSize);
@@ -326,7 +326,7 @@ public partial class SelectQuery<T> {
             }
             List<T> raw = await query.FetchRowsByPkIdsAsync(singlePk, ids);
             List<T> ordered = query.OrderRowsByPkIds(ids, raw);
-            if (query.includeFields.Count > 0 && ordered.Count > 0) {
+            if (query.HasIncludes() && ordered.Count > 0) {
                 await query.PopulateNavigationsBatchAsync(ordered);
             }
             return new PageResult<T>(ordered, total, page, pageSize);
@@ -450,6 +450,38 @@ public partial class SelectQuery<T> {
         this.ScanRows(rows, window);
     }
 
+    private static bool IsPositionalMatch(DbResult rows, Meta meta, int colN) {
+        if (!meta.frozen || !meta.AllFieldsIndexed || rows.ColumnCount() < colN) { return false; }
+        string[] cnames = meta.ColNames;
+        for (int j = 0; j < colN; j = j + 1) {
+            string actual = rows.GetColumnName(j);
+            if (actual != cnames[j] && actual.Length > 0) { return false; }
+        }
+        return true;
+    }
+
+    private static object MaterializePositionalRow(DbResult rows, int row, TypeInfo ti, int[] fidxs, int[] kinds, int colN) {
+        object obj = ti.CreateInstance();
+        if (obj == null) { return null; }
+        for (int j = 0; j < colN; j = j + 1) {
+            int fidx = fidxs[j];
+            int k = kinds[j];
+            if (k == 3) {
+                if (rows.IsNull(row, j)) { obj.SetFieldObjectAt(fidx, null); }
+                else { obj.SetFieldStringAt(fidx, rows.GetString(row, j)); }
+            } else if (k == 1) {
+                obj.SetFieldDoubleAt(fidx, rows.GetDouble(row, j));
+            } else if (k == 2) {
+                obj.SetFieldBoolAt(fidx, rows.GetBool(row, j));
+            } else if (k == 4) {
+                obj.SetFieldLongAt(fidx, rows.GetLong(row, j));
+            } else {
+                obj.SetFieldIntAt(fidx, rows.GetInt(row, j));
+            }
+        }
+        return obj;
+    }
+
     void ScanRows(DbResult rows, QueryWindow<T> window) {
         if (rows == null || !window.NeedsRow()) { return; }
         int count = rows.RowCount();
@@ -457,29 +489,43 @@ public partial class SelectQuery<T> {
         TypeInfo ti = (this.meta.Type.Name.Length > 0) ? this.meta.Type : typeof(T);
         List<Col> cols = this.meta.Cols;
         int colN = cols.Count;
+        bool hasPred = this.HasPredicates();
+        bool hasHaving = this.havingPredicate != null
+            && (window.Groups == null || this.groupByStringFn == null);
+        bool directAppend = window.Groups == null && window.Consume == null && !hasPred && !hasHaving;
+        if (directAppend) { window.Items.Reserve(count); }
+        if (SelectQuery<T>.IsPositionalMatch(rows, this.meta, colN)) {
+            int[] fidxs = this.meta.FieldIdxs;
+            int[] kinds = this.meta.TyCodes;
+            for (int i = 0; i < count && window.NeedsRow(); i = i + 1) {
+                object obj = SelectQuery<T>.MaterializePositionalRow(rows, i, ti, fidxs, kinds, colN);
+                if (obj == null) { continue; }
+                T item = (T)obj;
+                if (hasPred && !this.MatchPredicates(item)) { continue; }
+                if (hasHaving && !this.havingPredicate(item)) { continue; }
+                window.Accept(item);
+            }
+            return;
+        }
         int[] colIdxs = new int[colN];
-        int[] fidxs = new int[colN];
-        int[] kinds = new int[colN];
+        int[] fidxs2 = new int[colN];
+        int[] kinds2 = new int[colN];
         string[] fnames = new string[colN];
         for (int j = 0; j < colN; j = j + 1) {
             Col c = cols[j];
             colIdxs[j] = ResultColumn(rows, c.Col, j);
-            fidxs[j] = c.FieldIdx >= 0 ? c.FieldIdx : ti.FindField(c.Field);
-            kinds[j] = c.TyCode();
+            fidxs2[j] = c.FieldIdx >= 0 ? c.FieldIdx : ti.FindField(c.Field);
+            kinds2[j] = c.TyCode();
             fnames[j] = c.Field;
         }
-        bool hasPred = this.HasPredicates();
-        bool hasHaving = this.havingPredicate != null
-            && (window.Groups == null || this.groupByStringFn == null);
-        if (window.Groups == null && window.Consume == null && !hasPred && !hasHaving) { window.Items.Reserve(count); }
         for (int i = 0; i < count && window.NeedsRow(); i = i + 1) {
             object obj = ti.CreateInstance();
             if (obj == null) { continue; }
             for (int j = 0; j < colN; j = j + 1) {
                 int cidx = colIdxs[j];
                 if (cidx < 0) { continue; }
-                int fidx = fidxs[j];
-                int k = kinds[j];
+                int fidx = fidxs2[j];
+                int k = kinds2[j];
                 if (fidx >= 0) {
                     if (k == 3) {
                         if (rows.IsNull(i, cidx)) { obj.SetFieldObjectAt(fidx, null); }
@@ -560,7 +606,7 @@ public partial class SelectQuery<T> {
         QueryWindow<T> window = this.EntityWindow(client, countAll);
         this.Scan(client ? this.GroupInput() : this.inner, window);
         this.FinishWindow(window, countAll);
-        if (this.includeFields.Count > 0 && window.Items.Count > 0) {
+        if (this.HasIncludes() && window.Items.Count > 0) {
             this.PopulateNavigationsBatch(window.Items);
         }
         return window;
@@ -572,7 +618,7 @@ public partial class SelectQuery<T> {
         Select select = client ? this.GroupInput() : this.inner;
         await this.ScanAsync(select, window);
         this.FinishWindow(window, countAll);
-        if (this.includeFields.Count > 0 && window.Items.Count > 0) {
+        if (this.HasIncludes() && window.Items.Count > 0) {
             await this.PopulateNavigationsBatchAsync(window.Items);
         }
         return window;
@@ -590,6 +636,13 @@ public partial class SelectQuery<T> {
     }
 
     public List<T> ToList() {
+        if (!this.UseClientWindow()) {
+            if (this.inner.limN == 0) { return new List<T>(); }
+            if (!this.HasIncludes() && !(this.inner.db is IReaderExecutor)) {
+                return this.MapAll(this.inner.Rows());
+            }
+            return this.ReadList();
+        }
         return this.Snapshot().ReadList();
     }
 
@@ -598,7 +651,7 @@ public partial class SelectQuery<T> {
     }
 
     void PopulateNavigationsBatch(List<T> items) {
-        if (items == null || items.Count == 0 || this.db == null) { return; }
+        if (items == null || items.Count == 0 || this.db == null || this.includeFields == null) { return; }
         TypeInfo owner = this.NavigationOwnerType();
         for (int i = 0; i < this.includeFields.Count; i++) {
             NavigationBatch<T> batch = NavigationBatch<T>.Create(owner, this.meta, this.includeFields[i], items, this.db);
@@ -611,7 +664,7 @@ public partial class SelectQuery<T> {
     }
 
     async bool PopulateNavigationsBatchAsync(List<T> items) {
-        if (items == null || items.Count == 0 || this.db == null) { return true; }
+        if (items == null || items.Count == 0 || this.db == null || this.includeFields == null) { return true; }
         TypeInfo owner = this.NavigationOwnerType();
         for (int i = 0; i < this.includeFields.Count; i++) {
             NavigationBatch<T> batch = NavigationBatch<T>.Create(owner, this.meta, this.includeFields[i], items, this.db);
@@ -714,20 +767,58 @@ public partial class SelectQuery<T> {
     List<T> MapAll(DbResult r) {
         List<T> list = new List<T>();
         if (r == null) { return list; }
-        List<int> colIndices = ResolveColIndices(r, this.meta);
         int totalRows = r.RowCount();
-        if (totalRows > 0) { list.Reserve(totalRows); }
+        if (totalRows <= 0) { return list; }
+        list.Reserve(totalRows);
+        int colN = this.meta.Cols.Count;
+        if (SelectQuery<T>.IsPositionalMatch(r, this.meta, colN)) {
+            TypeInfo ti = (this.meta.Type.Name.Length > 0) ? this.meta.Type : typeof(T);
+            int[] fidxs = this.meta.FieldIdxs;
+            int[] kinds = this.meta.TyCodes;
+            for (int i = 0; i < totalRows; i = i + 1) {
+                object obj = SelectQuery<T>.MaterializePositionalRow(r, i, ti, fidxs, kinds, colN);
+                if (obj != null) { list.Add((T)obj); }
+            }
+            return list;
+        }
+        List<int> colIndices = ResolveColIndices(r, this.meta);
         for (int i = 0; i < totalRows; i = i + 1) {
             list.Add(MapRow(r, i, this.meta, colIndices));
         }
         return list;
     }
 
+    private T MapFirstRow(DbResult r) {
+        if (r == null || r.RowCount() <= 0) { return null; }
+        int colN = this.meta.Cols.Count;
+        if (SelectQuery<T>.IsPositionalMatch(r, this.meta, colN)) {
+            TypeInfo ti = (this.meta.Type.Name.Length > 0) ? this.meta.Type : typeof(T);
+            object obj = SelectQuery<T>.MaterializePositionalRow(r, 0, ti, this.meta.FieldIdxs, this.meta.TyCodes, colN);
+            return obj != null ? (T)obj : null;
+        }
+        List<int> colIndices = ResolveColIndices(r, this.meta);
+        return MapRow(r, 0, this.meta, colIndices);
+    }
+
     public T First() {
+        if (!this.UseClientWindow()) {
+            if (this.inner.limN == 0) { return null; }
+            int savedLim = this.inner.limN;
+            this.inner.limN = 1;
+            try {
+                if (!this.HasIncludes() && !(this.inner.db is IReaderExecutor)) {
+                    return this.MapFirstRow(this.inner.Rows());
+                }
+                List<T> list = this.ReadList();
+                return list.Count > 0 ? list[0] : null;
+            } finally {
+                this.inner.limN = savedLim;
+            }
+        }
         SelectQuery<T> query = this.Snapshot();
         if (query.inner.limN != 0) { query.inner.One(); }
-        List<T> list = query.ReadList();
-        return list.Count > 0 ? list[0] : null;
+        List<T> list2 = query.ReadList();
+        return list2.Count > 0 ? list2[0] : null;
     }
 
     public async T FirstAsync() {
@@ -747,10 +838,10 @@ public partial class SelectQuery<T> {
 
     public bool Any() {
         if (this.inner.limN == 0) { return false; }
+        if (!this.UseClientWindow()) { return this.inner.Any(); }
         SelectQuery<T> query = this.Snapshot();
-        if (!query.UseClientWindow()) { return query.inner.Any(); }
         query.inner.One();
-        query.includeFields.Clear();
+        query.includeFields = null;
         return query.ReadList().Count > 0;
     }
 
@@ -759,7 +850,7 @@ public partial class SelectQuery<T> {
         SelectQuery<T> query = this.Snapshot();
         if (!query.UseClientWindow()) { return await query.inner.AnyAsync(); }
         query.inner.One();
-        query.includeFields.Clear();
+        query.includeFields = null;
         List<T> items = await query.ReadListAsync();
         return items.Count > 0;
     }
@@ -921,6 +1012,21 @@ internal class ReaderScan<T> {
         this.colN = colN;
         int totalCols = r.GetFieldCount();
         this.colIdxs = new int[colN];
+        if (meta.frozen && meta.AllFieldsIndexed) {
+            this.fidxs = meta.FieldIdxs;
+            this.kinds = meta.TyCodes;
+            this.fnames = meta.FieldNames;
+            string[] cnames = meta.ColNames;
+            for (int i = 0; i < colN; i = i + 1) {
+                string cname = cnames[i];
+                string actual = i < totalCols ? r.GetName(i) : "";
+                int cidx = i < totalCols && actual == cname ? i : r.GetOrdinal(cname);
+                if (cidx < 0 && i < totalCols) { cidx = SelectQuery<T>.PositionalColumn(actual, cname, i); }
+                if (cidx >= totalCols) { cidx = -1; }
+                this.colIdxs[i] = cidx;
+            }
+            return;
+        }
         this.fidxs = new int[colN];
         this.kinds = new int[colN];
         this.fnames = new string[colN];

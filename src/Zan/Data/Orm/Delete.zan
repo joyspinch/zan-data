@@ -475,28 +475,31 @@ public class Delete {
 
     // 执行 DELETE 并返回受影响行数；无 WHERE 时不执行（不生成
     // 全表删除）。
+    private string BuildDeleteSql() {
+        int p = this.Provider();
+        string qtbl = (this.meta.frozen && this.tbl == this.meta.Table)
+            ? this.meta.QuotedTable(p)
+            : Dialect.QuoteIdentifier(p, this.tbl);
+        string wStr = this.wBuf.ToString();
+        int qlen = qtbl.Length;
+        int wlen = wStr.Length;
+        int total = 19 + qlen + wlen;
+        byte[] buf = new byte[total];
+        Buffer.CopyString("DELETE FROM ", 0, buf, 0, 12);
+        Buffer.CopyString(qtbl, 0, buf, 12, qlen);
+        Buffer.CopyString(" WHERE ", 0, buf, 12 + qlen, 7);
+        Buffer.CopyString(wStr, 0, buf, 19 + qlen, wlen);
+        return Buffer.GetString(buf, 0, total);
+    }
+
     public int ExecuteAffrows() {
         if (this.wBuf == null || this.wBuf.Length == 0) { return 0; }
-        string qtbl = Dialect.QuoteIdentifier(this.Provider(), this.tbl);
-        string wStr = this.wBuf.ToString();
-        StringBuilder sb = new StringBuilder(19 + qtbl.Length + wStr.Length);
-        sb.Append("DELETE FROM ");
-        sb.Append(qtbl);
-        sb.Append(" WHERE ");
-        sb.Append(wStr);
-        return this.RequireDb().Execute(sb.ToString(), this.ps);
+        return this.RequireDb().Execute(this.BuildDeleteSql(), this.ps);
     }
 
     // 异步执行 DELETE。
     public async int ExecuteAffrowsAsync() {
         if (this.wBuf == null || this.wBuf.Length == 0) { return 0; }
-        string qtbl = Dialect.QuoteIdentifier(this.Provider(), this.tbl);
-        string wStr = this.wBuf.ToString();
-        StringBuilder sb = new StringBuilder(19 + qtbl.Length + wStr.Length);
-        sb.Append("DELETE FROM ");
-        sb.Append(qtbl);
-        sb.Append(" WHERE ");
-        sb.Append(wStr);
-        return await this.RequireDb().ExecuteAsync(sb.ToString(), this.ps);
+        return await this.RequireDb().ExecuteAsync(this.BuildDeleteSql(), this.ps);
     }
 }
