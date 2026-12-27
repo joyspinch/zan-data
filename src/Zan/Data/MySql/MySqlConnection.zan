@@ -497,9 +497,9 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
             if (c != 10 && c != 13) { b64[o] = (byte)c; o = o + 1; }
         }
         List<int> dl = new List<int>(); dl.Add(0);
-        byte[] der = Base64.Decode(b64.ToStr(0, o), dl);
+        byte[]? der = Base64.Decode(b64.ToStr(0, o), dl);
         outLen[0] = dl[0];
-        return der;
+        return der != null ? der : new byte[0];
     }
 
     static byte[] fullAuthCipher(string der, int derLen, string obf, int obfLen, string seed, List<int> kOut) {
@@ -542,9 +542,9 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         for (int i = 0; i < useLen; i = i + 1) { nBuf[i] = (byte)(der[nStart + i] & 255); }
         byte[] eBuf = new byte[eLen + 1];
         for (int i = 0; i < eLen; i = i + 1) { eBuf[i] = (byte)(der[eStart + i] & 255); }
-        byte[] cph = Rsa.EncryptOaep(obf, obfLen, nBuf, useLen, eBuf, eLen, 1, seed);
-        kOut[0] = useLen;
-        return cph;
+        byte[]? cph = Rsa.EncryptOaep(obf, obfLen, nBuf, useLen, eBuf, eLen, 1, seed);
+        kOut[0] = cph != null ? useLen : 0;
+        return cph != null ? cph : new byte[0];
     }
 
     public static async MySqlConnection OpenParamsAsync(string host, int port,
