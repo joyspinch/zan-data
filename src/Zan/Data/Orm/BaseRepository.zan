@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Zan.Data;
 using Zan.Linq;
 
@@ -216,43 +217,56 @@ public partial class BaseRepository<T> {
         return chunk;
     }
 
-    public List<T> FindByIds(List<int> ids) {
-        List<T> outp = new List<T>();
-        if (ids == null || ids.Count == 0) { return outp; }
-        outp.Reserve(ids.Count);
-        string pk = this.Select().PkName();
-        int i = 0;
-        while (i < ids.Count) {
-            int take = ids.Count - i;
-            if (take > 500) { take = 500; }
-            List<int> chunk = BaseRepository<T>.SliceIdChunk<int>(ids, i, take);
-            List<T> part = this.Select().WhereIn(pk, chunk).ToList();
-            for (int j = 0; j < part.Count; j = j + 1) {
-                if (part[j] != null) { outp.Add(part[j]); }
-            }
-            i = i + take;
+    private const int IdBatchSize = 500;
+
+    // 单批交给数据库执行 IN。跨批先去掉重复参数，再按实际主键合并不同写法命中的同一行。
+    private static void AppendRows(List<T> rows, List<T> part, Meta meta, HashSet<string> seen) {
+        for (int i = 0; i < part.Count; i = i + 1) {
+            T item = part[i];
+            if (item == null) { continue; }
+            bool text = false;
+            long number = 0L;
+            string key = "";
+            if (meta.TryReadSinglePk((object)item, out text, out number, out key)
+                && !seen.Add(text ? key : Convert.ToString(number))) { continue; }
+            rows.Add(item);
         }
-        return outp;
     }
 
-    public async List<T> FindByIdsAsync(List<int> ids) {
-        List<T> outp = new List<T>();
-        if (ids == null || ids.Count == 0) { return outp; }
-        outp.Reserve(ids.Count);
-        string pk = this.Select().PkName();
-        int i = 0;
-        while (i < ids.Count) {
-            int take = ids.Count - i;
-            if (take > 500) { take = 500; }
-            List<int> chunk = BaseRepository<T>.SliceIdChunk<int>(ids, i, take);
-            List<T> part = await this.Select().WhereIn(pk, chunk).ToListAsync();
-            for (int j = 0; j < part.Count; j = j + 1) {
-                if (part[j] != null) { outp.Add(part[j]); }
-            }
-            i = i + take;
+    private List<T> FindBatches<K>(List<K> ids) {
+        if (ids == null || ids.Count == 0) { return new List<T>(); }
+        SelectQuery<T> query = this.Select();
+        string pk = query.PkName();
+        if (ids.Count > IdBatchSize) { ids = Enumerable.Distinct<K>(ids); }
+        if (ids.Count <= IdBatchSize) { return query.WhereIn(pk, ids).ToList(); }
+        List<T> rows = new List<T>();
+        HashSet<string> seen = new HashSet<string>();
+        for (int i = 0; i < ids.Count; i = i + IdBatchSize) {
+            List<K> chunk = BaseRepository<T>.SliceIdChunk<K>(ids, i, IdBatchSize);
+            List<T> part = this.Select().WhereIn(pk, chunk).ToList();
+            AppendRows(rows, part, query.meta, seen);
         }
-        return outp;
+        return rows;
     }
+
+    private async List<T> FindBatchesAsync<K>(List<K> ids) {
+        if (ids == null || ids.Count == 0) { return new List<T>(); }
+        SelectQuery<T> query = this.Select();
+        string pk = query.PkName();
+        if (ids.Count > IdBatchSize) { ids = Enumerable.Distinct<K>(ids); }
+        if (ids.Count <= IdBatchSize) { return await query.WhereIn(pk, ids).ToListAsync(); }
+        List<T> rows = new List<T>();
+        HashSet<string> seen = new HashSet<string>();
+        for (int i = 0; i < ids.Count; i = i + IdBatchSize) {
+            List<K> chunk = BaseRepository<T>.SliceIdChunk<K>(ids, i, IdBatchSize);
+            List<T> part = await this.Select().WhereIn(pk, chunk).ToListAsync();
+            AppendRows(rows, part, query.meta, seen);
+        }
+        return rows;
+    }
+
+    public List<T> FindByIds(List<int> ids) { return this.FindBatches<int>(ids); }
+    public async List<T> FindByIdsAsync(List<int> ids) { return await this.FindBatchesAsync<int>(ids); }
 
     public int DeleteByIds(List<int> ids) {
         if (ids == null || ids.Count == 0) { return 0; }
@@ -261,7 +275,7 @@ public partial class BaseRepository<T> {
         int i = 0;
         while (i < ids.Count) {
             int take = ids.Count - i;
-            if (take > 500) { take = 500; }
+            if (take > IdBatchSize) { take = IdBatchSize; }
             List<int> chunk = BaseRepository<T>.SliceIdChunk<int>(ids, i, take);
             aff = BatchWrite.Add(this.GetExecutor(), aff, this.Delete().WhereIn(pk, chunk).ExecuteAffrows());
             i = i + take;
@@ -276,7 +290,7 @@ public partial class BaseRepository<T> {
         int i = 0;
         while (i < ids.Count) {
             int take = ids.Count - i;
-            if (take > 500) { take = 500; }
+            if (take > IdBatchSize) { take = IdBatchSize; }
             List<int> chunk = BaseRepository<T>.SliceIdChunk<int>(ids, i, take);
             aff = BatchWrite.Add(this.GetExecutor(), aff, await this.Delete().WhereIn(pk, chunk).ExecuteAffrowsAsync());
             i = i + take;
@@ -284,43 +298,8 @@ public partial class BaseRepository<T> {
         return aff;
     }
 
-    public List<T> FindByIds(List<long> ids) {
-        List<T> outp = new List<T>();
-        if (ids == null || ids.Count == 0) { return outp; }
-        outp.Reserve(ids.Count);
-        string pk = this.Select().PkName();
-        int i = 0;
-        while (i < ids.Count) {
-            int take = ids.Count - i;
-            if (take > 500) { take = 500; }
-            List<long> chunk = BaseRepository<T>.SliceIdChunk<long>(ids, i, take);
-            List<T> part = this.Select().WhereIn(pk, chunk).ToList();
-            for (int j = 0; j < part.Count; j = j + 1) {
-                if (part[j] != null) { outp.Add(part[j]); }
-            }
-            i = i + take;
-        }
-        return outp;
-    }
-
-    public async List<T> FindByIdsAsync(List<long> ids) {
-        List<T> outp = new List<T>();
-        if (ids == null || ids.Count == 0) { return outp; }
-        outp.Reserve(ids.Count);
-        string pk = this.Select().PkName();
-        int i = 0;
-        while (i < ids.Count) {
-            int take = ids.Count - i;
-            if (take > 500) { take = 500; }
-            List<long> chunk = BaseRepository<T>.SliceIdChunk<long>(ids, i, take);
-            List<T> part = await this.Select().WhereIn(pk, chunk).ToListAsync();
-            for (int j = 0; j < part.Count; j = j + 1) {
-                if (part[j] != null) { outp.Add(part[j]); }
-            }
-            i = i + take;
-        }
-        return outp;
-    }
+    public List<T> FindByIds(List<long> ids) { return this.FindBatches<long>(ids); }
+    public async List<T> FindByIdsAsync(List<long> ids) { return await this.FindBatchesAsync<long>(ids); }
 
     public int DeleteByIds(List<long> ids) {
         if (ids == null || ids.Count == 0) { return 0; }
@@ -329,7 +308,7 @@ public partial class BaseRepository<T> {
         int i = 0;
         while (i < ids.Count) {
             int take = ids.Count - i;
-            if (take > 500) { take = 500; }
+            if (take > IdBatchSize) { take = IdBatchSize; }
             List<long> chunk = BaseRepository<T>.SliceIdChunk<long>(ids, i, take);
             aff = BatchWrite.Add(this.GetExecutor(), aff, this.Delete().WhereIn(pk, chunk).ExecuteAffrows());
             i = i + take;
@@ -344,7 +323,7 @@ public partial class BaseRepository<T> {
         int i = 0;
         while (i < ids.Count) {
             int take = ids.Count - i;
-            if (take > 500) { take = 500; }
+            if (take > IdBatchSize) { take = IdBatchSize; }
             List<long> chunk = BaseRepository<T>.SliceIdChunk<long>(ids, i, take);
             aff = BatchWrite.Add(this.GetExecutor(), aff, await this.Delete().WhereIn(pk, chunk).ExecuteAffrowsAsync());
             i = i + take;
@@ -352,43 +331,8 @@ public partial class BaseRepository<T> {
         return aff;
     }
 
-    public List<T> FindByIds(List<string> ids) {
-        List<T> outp = new List<T>();
-        if (ids == null || ids.Count == 0) { return outp; }
-        outp.Reserve(ids.Count);
-        string pk = this.Select().PkName();
-        int i = 0;
-        while (i < ids.Count) {
-            int take = ids.Count - i;
-            if (take > 500) { take = 500; }
-            List<string> chunk = BaseRepository<T>.SliceIdChunk<string>(ids, i, take);
-            List<T> part = this.Select().WhereIn(pk, chunk).ToList();
-            for (int j = 0; j < part.Count; j = j + 1) {
-                if (part[j] != null) { outp.Add(part[j]); }
-            }
-            i = i + take;
-        }
-        return outp;
-    }
-
-    public async List<T> FindByIdsAsync(List<string> ids) {
-        List<T> outp = new List<T>();
-        if (ids == null || ids.Count == 0) { return outp; }
-        outp.Reserve(ids.Count);
-        string pk = this.Select().PkName();
-        int i = 0;
-        while (i < ids.Count) {
-            int take = ids.Count - i;
-            if (take > 500) { take = 500; }
-            List<string> chunk = BaseRepository<T>.SliceIdChunk<string>(ids, i, take);
-            List<T> part = await this.Select().WhereIn(pk, chunk).ToListAsync();
-            for (int j = 0; j < part.Count; j = j + 1) {
-                if (part[j] != null) { outp.Add(part[j]); }
-            }
-            i = i + take;
-        }
-        return outp;
-    }
+    public List<T> FindByIds(List<string> ids) { return this.FindBatches<string>(ids); }
+    public async List<T> FindByIdsAsync(List<string> ids) { return await this.FindBatchesAsync<string>(ids); }
 
     public int DeleteByIds(List<string> ids) {
         if (ids == null || ids.Count == 0) { return 0; }
@@ -397,7 +341,7 @@ public partial class BaseRepository<T> {
         int i = 0;
         while (i < ids.Count) {
             int take = ids.Count - i;
-            if (take > 500) { take = 500; }
+            if (take > IdBatchSize) { take = IdBatchSize; }
             List<string> chunk = BaseRepository<T>.SliceIdChunk<string>(ids, i, take);
             aff = BatchWrite.Add(this.GetExecutor(), aff, this.Delete().WhereIn(pk, chunk).ExecuteAffrows());
             i = i + take;
@@ -412,7 +356,7 @@ public partial class BaseRepository<T> {
         int i = 0;
         while (i < ids.Count) {
             int take = ids.Count - i;
-            if (take > 500) { take = 500; }
+            if (take > IdBatchSize) { take = IdBatchSize; }
             List<string> chunk = BaseRepository<T>.SliceIdChunk<string>(ids, i, take);
             aff = BatchWrite.Add(this.GetExecutor(), aff, await this.Delete().WhereIn(pk, chunk).ExecuteAffrowsAsync());
             i = i + take;

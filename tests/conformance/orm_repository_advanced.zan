@@ -36,6 +36,42 @@ class Program {
         }
     }
 
+    static bool HasPair(List<RepoItem> rows) {
+        return rows.Count == 2 && ((rows[0].id == 2 && rows[1].id == 5)
+            || (rows[0].id == 5 && rows[1].id == 2));
+    }
+
+    static async void CheckIdBatches(ItemRepository repo) {
+        List<int> ints = new List<int>();
+        List<long> longs = new List<long>();
+        List<string> strings = new List<string>();
+        if (repo.FindByIds(ints).Count != 0) { Check(false, "empty ids"); }
+        for (int i = 0; i < 501; i = i + 1) {
+            int id = i == 499 ? 5 : 2;
+            ints.Add(id);
+            longs.Add((long)id);
+            strings.Add(Convert.ToString(id));
+        }
+        if (!HasPair(repo.FindByIds(ints)) || !HasPair(await repo.FindByIdsAsync(ints))) {
+            Check(false, "duplicate int ids across batches");
+        }
+        if (!HasPair(repo.FindByIds(longs)) || !HasPair(await repo.FindByIdsAsync(longs))) {
+            Check(false, "duplicate long ids across batches");
+        }
+        if (!HasPair(repo.FindByIds(strings)) || !HasPair(await repo.FindByIdsAsync(strings))) {
+            Check(false, "duplicate string ids across batches");
+        }
+        // 保持两批不同的输入值，第二批的 02 与第一批的 2 命中同一条记录。
+        strings.Clear();
+        strings.Add("2");
+        for (int i = 0; i < 499; i = i + 1) { strings.Add(Convert.ToString(1000 + i)); }
+        strings.Add("02");
+        strings.Add("5");
+        if (!HasPair(repo.FindByIds(strings)) || !HasPair(await repo.FindByIdsAsync(strings))) {
+            Check(false, "equivalent keys across batches");
+        }
+    }
+
     static async int Run() {
         string dbPath = "_scratch/test_orm_repo_adv.tmp.db";
         try { File.Delete(dbPath); } catch (Exception) {}
@@ -82,6 +118,8 @@ class Program {
 
         List<RepoItem> foundAsync = await repo.FindByIdsAsync(queryIds);
         Check(foundAsync.Count == 3, "find by ids async count 3");
+
+        await CheckIdBatches(repo);
 
         // 5. 测试 UpdateBatch 批量更新
         found[0].score = 999;

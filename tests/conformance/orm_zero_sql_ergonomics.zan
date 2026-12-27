@@ -66,6 +66,17 @@ class Program {
         TenantSetting s1Loaded = await db.GetAsync<TenantSetting>("theme");
         Check(s1Loaded != null && s1Loaded.val == "solarized", "get-str-pk");
 
+        // 文本主键 "2" 和 "02" 必须保留为两条不同记录。
+        Check(await db.SaveAsync(new TenantSetting { code = "2", val = "two" }) == 1, "save-code-2");
+        Check(await db.SaveAsync(new TenantSetting { code = "02", val = "zero-two" }) == 1, "save-code-02");
+        List<string> codes = new List<string> { "2" };
+        for (int i = 0; i < 499; i = i + 1) { codes.Add("missing" + Convert.ToString(i)); }
+        codes.Add("02");
+        codes.Add("2");
+        List<TenantSetting> settings = await db.GetByIdsAsync<TenantSetting>(codes);
+        Check(settings.Count == 2 && settings[0].code != settings[1].code, "distinct-text-pks");
+        Check(codes.Count == 502, "input-ids-unchanged");
+
         // 4. 一跳批量插入 + 单语句 CASE WHEN 参数化批量更新
         List<Acct> more = new List<Acct> {
             new Acct { orgId = 10, name = "Carol", score = 60, active = false, note = null },
