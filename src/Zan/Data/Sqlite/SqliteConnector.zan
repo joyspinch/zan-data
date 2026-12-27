@@ -6,7 +6,7 @@ namespace Zan.Data.Sqlite;
 // 内置 SQLite 驱动的 IDbConnector（接入 DbPool；若需 SQLite 专属成员可使用 SqlitePool）。
 public class SqliteConnector : IDbConnector {
     public string filename;
-    private string password;
+    private string? password = null;
 
     public SqliteConnector(string filename) {
         this.filename = filename;
@@ -28,7 +28,8 @@ public class SqliteConnector : IDbConnector {
 
     // 同步打开一个新连接并返回。
     public async IDbConnection ConnectAsync() {
-        if (this.password != null) { return SqliteConnection.Open(this.filename, this.password); }
+        string? pwd = this.password;
+        if (pwd != null) { return SqliteConnection.Open(this.filename, pwd); }
         return SqliteConnection.Open(this.filename);
     }
 

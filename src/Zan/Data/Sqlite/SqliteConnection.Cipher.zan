@@ -5,7 +5,7 @@ using Zan.Data;
 namespace Zan.Data.Sqlite;
 
 public partial class SqliteConnection {
-    private string cipherPath;
+    private string? cipherPath = null;
 
     private static bool ValidText(string value) {
         if (value == null || value.Length == 0) { return false; }
@@ -58,9 +58,10 @@ public partial class SqliteConnection {
     }
 
     public bool ChangePassword(string oldPassword, string newPassword) {
-        if (!this.connected || this.cipherPath == null || !File.Exists(this.cipherPath) || !ValidText(oldPassword) || !ValidText(newPassword)
+        string? cp = this.cipherPath;
+        if (!this.connected || cp == null || !File.Exists(cp) || !ValidText(oldPassword) || !ValidText(newPassword)
                 || this.activeReaders != 0 || sqlite3_get_autocommit(this.handle) == 0) { return false; }
-        SqliteConnection check = SqliteConnection.Open(this.cipherPath, oldPassword);
+        SqliteConnection check = SqliteConnection.Open(cp, oldPassword);
         if (!check.IsConnected()) { return false; }
         check.Close();
         try {
@@ -68,7 +69,7 @@ public partial class SqliteConnection {
             if (journal == "wal" && this.ExecuteScalar("PRAGMA journal_mode=DELETE") != "delete") { return false; }
             try { this.ApplyKey("rekey", newPassword); }
             finally { if (journal == "wal") { this.Execute("PRAGMA journal_mode=WAL"); } }
-            SqliteConnection verified = SqliteConnection.Open(this.cipherPath, newPassword);
+            SqliteConnection verified = SqliteConnection.Open(cp, newPassword);
             bool ok = verified.IsConnected();
             verified.Close();
             if (!ok) { this.Close(); }

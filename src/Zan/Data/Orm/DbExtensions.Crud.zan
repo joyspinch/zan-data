@@ -307,7 +307,8 @@ public static partial class DbExtensions {
             int upd = db.Modify<T>(entity);
             return upd > 0 ? upd : db.Add<T>(entity);
         }
-        Col pk = m.SinglePkCol;
+        Col? pk = m.SinglePkCol;
+        if (pk == null) { return 0; }
         if (!isStr) {
             if (pk.IsIdent) {
                 if (intPk <= 0L) {
@@ -337,7 +338,8 @@ public static partial class DbExtensions {
             int upd = await db.ModifyAsync<T>(entity);
             return upd > 0 ? upd : await db.AddAsync<T>(entity);
         }
-        Col pk = m.SinglePkCol;
+        Col? pk = m.SinglePkCol;
+        if (pk == null) { return 0; }
         if (!isStr) {
             if (pk.IsIdent) {
                 if (intPk <= 0L) {

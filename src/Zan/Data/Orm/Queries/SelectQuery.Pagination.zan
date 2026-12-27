@@ -39,7 +39,7 @@ public partial class SelectQuery<T> {
         return new PageResult<T>(list, total, page, query.inner.limN);
     }
 
-    public Col PkCol() {
+    public Col? PkCol() {
         if (this.meta != null) {
             return this.meta.PkCol();
         }
@@ -47,13 +47,13 @@ public partial class SelectQuery<T> {
     }
 
     public string PkName() {
-        Col pk = this.PkCol();
+        Col? pk = this.PkCol();
         return pk != null ? pk.Col : "id";
     }
 
     public long ExtractLongPk(T item) {
         if (item == null) { return 0L; }
-        Col pk = this.PkCol();
+        Col? pk = this.PkCol();
         string fname = pk != null ? pk.Field : "id";
         TypeInfo ti = this.NavigationOwnerType();
         int fidx = (pk != null && pk.FieldIdx >= 0) ? pk.FieldIdx : ti.FindField(fname);
@@ -239,9 +239,9 @@ public partial class SelectQuery<T> {
         if (take > pageSize) { take = pageSize; }
         int totalPages = (int)(((long)total + (long)pageSize - 1L) / (long)pageSize);
 
-        Col singlePk = query.meta != null ? query.meta.SinglePkCol : null;
+        Col? singlePk = query.meta != null ? query.meta.SinglePkCol : null;
         bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null;
-        if (canTwoPhase) {
+        if (canTwoPhase && singlePk != null) {
             query.inner.EnsureDeterministicPkOrder(singlePk.Col);
         }
 
@@ -258,7 +258,7 @@ public partial class SelectQuery<T> {
         }
 
         bool useTwoPhase = canTwoPhase && (query.meta.Cols.Count >= 4 || query.inner.offN >= 64 || reversed);
-        if (useTwoPhase) {
+        if (useTwoPhase && singlePk != null) {
             string qpk = query.inner.RequireCol(singlePk.Col);
             DbResult idRes = query.inner.Dto(qpk);
             List<long> ids = query.ParsePkIds(idRes, reversed);
@@ -298,9 +298,9 @@ public partial class SelectQuery<T> {
         if (take > pageSize) { take = pageSize; }
         int totalPages = (int)(((long)total + (long)pageSize - 1L) / (long)pageSize);
 
-        Col singlePk = query.meta != null ? query.meta.SinglePkCol : null;
+        Col? singlePk = query.meta != null ? query.meta.SinglePkCol : null;
         bool canTwoPhase = query.inner.CanTwoPhaseAutoPage() && singlePk != null;
-        if (canTwoPhase) {
+        if (canTwoPhase && singlePk != null) {
             query.inner.EnsureDeterministicPkOrder(singlePk.Col);
         }
 
@@ -317,7 +317,7 @@ public partial class SelectQuery<T> {
         }
 
         bool useTwoPhase = canTwoPhase && (query.meta.Cols.Count >= 4 || query.inner.offN >= 64 || reversed);
-        if (useTwoPhase) {
+        if (useTwoPhase && singlePk != null) {
             string qpk = query.inner.RequireCol(singlePk.Col);
             DbResult idRes = await query.inner.DtoAsync(qpk);
             List<long> ids = query.ParsePkIds(idRes, reversed);
@@ -372,13 +372,13 @@ public partial class SelectQuery<T> {
     }
 
     // 从 DbResult 当前行映射生成实体实例（带预解析列索引缓存，O(1) 零查找）
-    public static T MapRow(DbResult r, int row, Meta meta, List<int> colIndices) {
-        if (r == null || meta == null) { return null; }
+    public static T MapRow(DbResult r, int row, Meta meta, List<int>? colIndices) {
+        if (r == null || meta == null) { return default(T); }
         TypeInfo ti = (meta.Type.Name.Length > 0) ? meta.Type : typeof(T);
         return (T)MapEntity(r, row, meta, colIndices, ti);
     }
 
-    internal static object MapEntity(DbResult r, int row, Meta meta, List<int> colIndices, TypeInfo ti) {
+    internal static object MapEntity(DbResult r, int row, Meta meta, List<int>? colIndices, TypeInfo ti) {
         object obj = ti.CreateInstance();
         for (int i = 0; i < meta.Cols.Count; i = i + 1) {
             int colIdx = -1;
@@ -460,8 +460,8 @@ public partial class SelectQuery<T> {
         return true;
     }
 
-    private static object MaterializePositionalRow(DbResult rows, int row, TypeInfo ti, int[] fidxs, int[] kinds, int colN) {
-        object obj = ti.CreateInstance();
+    private static object? MaterializePositionalRow(DbResult rows, int row, TypeInfo ti, int[] fidxs, int[] kinds, int colN) {
+        object? obj = ti.CreateInstance();
         if (obj == null) { return null; }
         for (int j = 0; j < colN; j = j + 1) {
             int fidx = fidxs[j];
@@ -490,7 +490,8 @@ public partial class SelectQuery<T> {
         List<Col> cols = this.meta.Cols;
         int colN = cols.Count;
         bool hasPred = this.HasPredicates();
-        bool hasHaving = this.havingPredicate != null
+        Func<T, bool>? havingFn = this.havingPredicate;
+        bool hasHaving = havingFn != null
             && (window.Groups == null || this.groupByStringFn == null);
         bool directAppend = window.Groups == null && window.Consume == null && !hasPred && !hasHaving;
         if (directAppend) { window.Items.Reserve(count); }
@@ -498,11 +499,11 @@ public partial class SelectQuery<T> {
             int[] fidxs = this.meta.FieldIdxs;
             int[] kinds = this.meta.TyCodes;
             for (int i = 0; i < count && window.NeedsRow(); i = i + 1) {
-                object obj = SelectQuery<T>.MaterializePositionalRow(rows, i, ti, fidxs, kinds, colN);
+                object? obj = SelectQuery<T>.MaterializePositionalRow(rows, i, ti, fidxs, kinds, colN);
                 if (obj == null) { continue; }
                 T item = (T)obj;
                 if (hasPred && !this.MatchPredicates(item)) { continue; }
-                if (hasHaving && !this.havingPredicate(item)) { continue; }
+                if (hasHaving && havingFn != null && !havingFn(item)) { continue; }
                 window.Accept(item);
             }
             return;
@@ -557,13 +558,13 @@ public partial class SelectQuery<T> {
             }
             T item = (T)obj;
             if (hasPred && !this.MatchPredicates(item)) { continue; }
-            if (hasHaving && !this.havingPredicate(item)) { continue; }
+            if (hasHaving && havingFn != null && !havingFn(item)) { continue; }
             window.Accept(item);
         }
     }
 
     void Scan(Select select, QueryWindow<T> window) {
-        IDataReader reader = select.OpenReader();
+        IDataReader? reader = select.OpenReader();
         if (reader == null) {
             this.ScanRows(select.Rows(), window);
             return;
@@ -593,10 +594,11 @@ public partial class SelectQuery<T> {
     }
 
     void FinishWindow(QueryWindow<T> window, bool countAll) {
-        if (window.Groups == null) { return; }
-        if (window.Groups.KeysOnly) { window.Groups = null; return; }
+        QueryGroups<T>? groups = window.Groups;
+        if (groups == null) { return; }
+        if (groups.KeysOnly) { window.Groups = null; return; }
         int total = 0;
-        window.Items = this.Representatives(this.PageGroups(window.Groups, countAll, out total));
+        window.Items = this.Representatives(this.PageGroups(groups, countAll, out total));
         window.Total = total;
         window.Groups = null;
     }
@@ -651,10 +653,11 @@ public partial class SelectQuery<T> {
     }
 
     void PopulateNavigationsBatch(List<T> items) {
-        if (items == null || items.Count == 0 || this.db == null || this.includeFields == null) { return; }
+        List<string>? inc = this.includeFields;
+        if (items == null || items.Count == 0 || this.db == null || inc == null) { return; }
         TypeInfo owner = this.NavigationOwnerType();
-        for (int i = 0; i < this.includeFields.Count; i++) {
-            NavigationBatch<T> batch = NavigationBatch<T>.Create(owner, this.meta, this.includeFields[i], items, this.db);
+        for (int i = 0; i < inc.Count; i++) {
+            NavigationBatch<T>? batch = NavigationBatch<T>.Create(owner, this.meta, inc[i], items, this.db);
             if (batch == null) { continue; }
             while (batch.Next()) {
                 batch.Read(this.db.Query(batch.Sql, batch.Params));
@@ -664,10 +667,11 @@ public partial class SelectQuery<T> {
     }
 
     async bool PopulateNavigationsBatchAsync(List<T> items) {
-        if (items == null || items.Count == 0 || this.db == null || this.includeFields == null) { return true; }
+        List<string>? inc = this.includeFields;
+        if (items == null || items.Count == 0 || this.db == null || inc == null) { return true; }
         TypeInfo owner = this.NavigationOwnerType();
-        for (int i = 0; i < this.includeFields.Count; i++) {
-            NavigationBatch<T> batch = NavigationBatch<T>.Create(owner, this.meta, this.includeFields[i], items, this.db);
+        for (int i = 0; i < inc.Count; i++) {
+            NavigationBatch<T>? batch = NavigationBatch<T>.Create(owner, this.meta, inc[i], items, this.db);
             if (batch == null) { continue; }
             while (batch.Next()) {
                 DbResult rows = await this.db.QueryAsync(batch.Sql, batch.Params);
@@ -719,7 +723,7 @@ public partial class SelectQuery<T> {
     }
 
     public List<T> ChildrenOf(string table, int id) {
-        Rel rel = Rel.Derive(this.meta, table);
+        Rel? rel = Rel.Derive(this.meta, table);
         if (rel == null) { return new List<T>(); }
         Select q = Select.Create(this.db, this.meta);
         if (this.inner.includeDeleted) { q.WithDeleted(); }
@@ -728,7 +732,7 @@ public partial class SelectQuery<T> {
     }
 
     public List<T> ChildrenOf(string table, string id) {
-        Rel rel = Rel.Derive(this.meta, table);
+        Rel? rel = Rel.Derive(this.meta, table);
         if (rel == null) { return new List<T>(); }
         Select q = Select.Create(this.db, this.meta);
         if (this.inner.includeDeleted) { q.WithDeleted(); }
@@ -745,7 +749,7 @@ public partial class SelectQuery<T> {
     }
 
     public async List<T> ChildrenOfAsync(string table, int id) {
-        Rel rel = Rel.Derive(this.meta, table);
+        Rel? rel = Rel.Derive(this.meta, table);
         if (rel == null) { return new List<T>(); }
         Select q = Select.Create(this.db, this.meta);
         if (this.inner.includeDeleted) { q.WithDeleted(); }
@@ -755,7 +759,7 @@ public partial class SelectQuery<T> {
     }
 
     public async List<T> ChildrenOfAsync(string table, string id) {
-        Rel rel = Rel.Derive(this.meta, table);
+        Rel? rel = Rel.Derive(this.meta, table);
         if (rel == null) { return new List<T>(); }
         Select q = Select.Create(this.db, this.meta);
         if (this.inner.includeDeleted) { q.WithDeleted(); }
@@ -776,7 +780,7 @@ public partial class SelectQuery<T> {
             int[] fidxs = this.meta.FieldIdxs;
             int[] kinds = this.meta.TyCodes;
             for (int i = 0; i < totalRows; i = i + 1) {
-                object obj = SelectQuery<T>.MaterializePositionalRow(r, i, ti, fidxs, kinds, colN);
+                object? obj = SelectQuery<T>.MaterializePositionalRow(r, i, ti, fidxs, kinds, colN);
                 if (obj != null) { list.Add((T)obj); }
             }
             return list;
@@ -793,7 +797,7 @@ public partial class SelectQuery<T> {
         int colN = this.meta.Cols.Count;
         if (SelectQuery<T>.IsPositionalMatch(r, this.meta, colN)) {
             TypeInfo ti = (this.meta.Type.Name.Length > 0) ? this.meta.Type : typeof(T);
-            object obj = SelectQuery<T>.MaterializePositionalRow(r, 0, ti, this.meta.FieldIdxs, this.meta.TyCodes, colN);
+            object? obj = SelectQuery<T>.MaterializePositionalRow(r, 0, ti, this.meta.FieldIdxs, this.meta.TyCodes, colN);
             return obj != null ? (T)obj : null;
         }
         List<int> colIndices = ResolveColIndices(r, this.meta);
@@ -864,12 +868,24 @@ internal class NavigationBatch<T> {
     private Meta target;
     private string idColumn;
     private string prefix;
-    private List<long> ids = new List<long>();
-    private Dictionary<long, object> parents = new Dictionary<long, object>();
-    private int offset;
-    private int previousSize;
-    public string Sql;
-    public DbParams Params;
+    private List<long> ids;
+    private Dictionary<long, object?> parents;
+    private int offset = 0;
+    private int previousSize = 0;
+    public string Sql = "";
+    public DbParams Params = new DbParams();
+
+    private NavigationBatch(int field, int foreignKey, bool wide, Meta target, string idColumn, string prefix,
+                            List<long> ids, Dictionary<long, object?> parents) {
+        this.field = field;
+        this.foreignKey = foreignKey;
+        this.wide = wide;
+        this.target = target;
+        this.idColumn = idColumn;
+        this.prefix = prefix;
+        this.ids = ids;
+        this.parents = parents;
+    }
 
     // 按实体字段识别外键，允许列别名，忽略未映射的字段。优先使用 Id。
     public static int ForeignKey(TypeInfo owner, Meta meta, string name) {
@@ -886,22 +902,18 @@ internal class NavigationBatch<T> {
         return fallback;
     }
 
-    public static NavigationBatch<T> Create(TypeInfo owner, Meta meta, string name, List<T> items, IDbExecutor db) {
+    public static NavigationBatch<T>? Create(TypeInfo owner, Meta meta, string name, List<T> items, IDbExecutor db) {
         int key = NavigationBatch<T>.ForeignKey(owner, meta, name);
         int field = owner.FindField(name);
         if (key < 0 || field < 0) { return null; }
         TypeInfo type = owner.GetFieldTypeInfo(field);
         if (type.Name.Length == 0) { return null; }
-        NavigationBatch<T> batch = new NavigationBatch<T>();
-        batch.field = field;
-        batch.foreignKey = key;
         string kind = owner.GetFieldType(key);
         bool wide = kind == "long" || kind == "ulong";
-        batch.wide = wide;
-        Dictionary<long, object> parents = batch.parents;
-        List<long> ids = batch.ids;
+        Dictionary<long, object?> parents = new Dictionary<long, object?>();
+        List<long> ids = new List<long>();
         for (int i = 0; i < items.Count; i++) {
-            object item = (object)items[i];
+            object? item = (object?)items[i];
             if (item == null) { continue; }
             long id = wide ? item.GetFieldLongAt(key) : (long)item.GetFieldIntAt(key);
             if (parents.ContainsKey(id)) { continue; }
@@ -910,21 +922,20 @@ internal class NavigationBatch<T> {
         }
         if (ids.Count == 0) { return null; }
         Meta target = meta.NavigationTarget(field, type);
-        batch.target = target;
-        Col targetPk = target.PkCol();
+        Col? targetPk = target.PkCol();
+        string idColumn = "id";
         if (targetPk != null) {
-            batch.idColumn = targetPk.Col;
+            idColumn = targetPk.Col;
         } else {
-            batch.idColumn = "id";
             for (int i = 0; i < target.Cols.Count; i++) {
                 Col c = target.Cols[i];
-                if (c.Field == "id" || c.Field == "Id") { batch.idColumn = c.Col; break; }
+                if (c.Field == "id" || c.Field == "Id") { idColumn = c.Col; break; }
             }
         }
         int p = db.GetProvider();
-        batch.prefix = "SELECT * FROM " + Dialect.QuoteIdentifier(p, target.Table)
-            + " WHERE " + Dialect.QuoteIdentifier(p, batch.idColumn);
-        return batch;
+        string prefix = "SELECT * FROM " + Dialect.QuoteIdentifier(p, target.Table)
+            + " WHERE " + Dialect.QuoteIdentifier(p, idColumn);
+        return new NavigationBatch<T>(field, key, wide, target, idColumn, prefix, ids, parents);
     }
 
     // 每批至多 500 个不同的键。整批复用 SQL，参数始终独立。
@@ -972,12 +983,12 @@ internal class NavigationBatch<T> {
         bool wide = this.wide;
         int key = this.foreignKey;
         int field = this.field;
-        Dictionary<long, object> parents = this.parents;
+        Dictionary<long, object?> parents = this.parents;
         for (int i = 0; i < items.Count; i++) {
-            object item = (object)items[i];
+            object? item = (object?)items[i];
             if (item == null) { continue; }
             long id = wide ? item.GetFieldLongAt(key) : (long)item.GetFieldIntAt(key);
-            object parent = null;
+            object? parent = null;
             if (parents.TryGetValue(id, out parent) && parent != null) {
                 item.SetFieldObjectAt(field, parent);
             }
@@ -990,12 +1001,13 @@ internal class ReaderScan<T> {
     private SelectQuery<T> query;
     private QueryWindow<T> window;
     private bool hasPred;
+    private bool initialized = false;
     private TypeInfo ti;
-    private int colN;
-    private int[] colIdxs;
-    private int[] fidxs;
-    private int[] kinds;
-    private string[] fnames;
+    private int colN = 0;
+    private int[] colIdxs = Meta.emptyInts;
+    private int[] fidxs = Meta.emptyInts;
+    private int[] kinds = Meta.emptyInts;
+    private string[] fnames = Meta.emptyStrings;
 
     public ReaderScan(SelectQuery<T> query, QueryWindow<T> window) {
         this.query = query;
@@ -1043,11 +1055,11 @@ internal class ReaderScan<T> {
         }
     }
 
-    public Exception Error;
+    public Exception? Error = null;
 
     public bool Consume(IDataReader r) {
         try {
-            if (this.colIdxs == null) { this.Initialize(r); }
+            if (!this.initialized) { this.Initialize(r); this.initialized = true; }
             object obj = this.ti.CreateInstance();
             for (int i = 0; i < this.colN; i = i + 1) {
                 int cidx = this.colIdxs[i];
@@ -1085,8 +1097,9 @@ internal class ReaderScan<T> {
             }
             T item = (T)obj;
             if (this.hasPred && !this.query.MatchPredicates(item)) { return true; }
+            Func<T, bool>? havingFn = this.query.havingPredicate;
             if ((this.window.Groups == null || this.query.groupByStringFn == null)
-                && this.query.havingPredicate != null && !this.query.havingPredicate(item)) { return true; }
+                && havingFn != null && !havingFn(item)) { return true; }
             this.window.Accept(item);
             return this.window.NeedsRow();
         } catch (Exception ex) {

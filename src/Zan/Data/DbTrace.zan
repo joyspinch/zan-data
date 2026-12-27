@@ -9,8 +9,8 @@ namespace Zan.Data;
 // 消除每次 SQL 查询触发的两次全局监视器锁竞争与重复时钟除法。
 public class DbTrace {
     private static object stateLock = new object();
-    public static SqlTraceSink sink = null;
-    public static SqlTraceSink slowSink = null;
+    public static SqlTraceSink? sink = null;
+    public static SqlTraceSink? slowSink = null;
     public static long slowThresholdUs = 500000; // 默认 500ms
     public static bool activityTracing = true;
     public static string dbSystemName = "sql";
@@ -28,7 +28,7 @@ public class DbTrace {
     }
 
     // 配置耗时 SQL 语句接收回调；传入 null 停止追踪。
-    public static void Sink(SqlTraceSink fn) {
+    public static void Sink(SqlTraceSink? fn) {
         lock (DbTrace.stateLock) {
             DbTrace.sink = fn;
             DbTrace.PublishMaskLocked();
@@ -36,7 +36,7 @@ public class DbTrace {
     }
 
     // 配置慢查询告警接收回调。
-    public static void OnSlowQuery(SqlTraceSink fn) {
+    public static void OnSlowQuery(SqlTraceSink? fn) {
         lock (DbTrace.stateLock) {
             DbTrace.slowSink = fn;
             DbTrace.PublishMaskLocked();
@@ -76,7 +76,7 @@ public class DbTrace {
     }
 
     // 开启一次 SQL 操作，若当前存在链路且开启追踪则返回对应 Activity。
-    public static Activity BeginSpan(string sql) {
+    public static Activity? BeginSpan(string sql) {
         if ((Atomic.Load(ref DbTrace.enabledMask, MemoryOrder.Acquire) & 4L) == 0L) {
             return null;
         }
@@ -95,7 +95,7 @@ public class DbTrace {
     }
 
     // 完成 SQL 上报与链路 Span 归档。
-    public static void Report(string sql, long startUs, Activity span) {
+    public static void Report(string sql, long startUs, Activity? span) {
         long mask = Atomic.Load(ref DbTrace.enabledMask, MemoryOrder.Acquire);
         // 无 span 且未配置任何 SQL/慢查询回调时，直接无锁返回，免去时钟读取与全局锁。
         if (span == null && (mask & 3L) == 0L) { return; }
@@ -107,8 +107,8 @@ public class DbTrace {
         // 仅注册慢查询告警且本次未达阈值、无 span 时，同样走 100% 无锁快路径。
         if (span == null && (mask & 1L) == 0L && us < thresh) { return; }
 
-        SqlTraceSink curSink = null;
-        SqlTraceSink curSlow = null;
+        SqlTraceSink? curSink = null;
+        SqlTraceSink? curSlow = null;
         if ((mask & 3L) != 0L) {
             lock (DbTrace.stateLock) {
                 curSink = DbTrace.sink;

@@ -19,28 +19,34 @@ public partial class FirebirdConnection : IDbConnection {
     int acceptVersion;
     int dbHandle;
     int transHandle;
-    FbBytes authData;
-    FbArc4 encIn;
-    FbArc4 encOut;
+    FbBytes? authData;
+    FbArc4? encIn;
+    FbArc4? encOut;
     bool wantCrypt;
     FbError lastStatus;
     object syncLock;
     bool busy;
-    Queue<AsyncGate> waiters;
+    Queue<AsyncGate>? waiters;
     // Fb 在 COMMIT/ROLLBACK 后自动续开空事务；仅携带未收尾写时为 true，由连接池归还路径回滚。
     public bool inTxn;
 
     private async bool AcquireLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (!this.busy) {
                 this.busy = true;
                 return true;
             }
-            g = new AsyncGate();
-            if (this.waiters == null) { this.waiters = new Queue<AsyncGate>(); }
-            this.waiters.Enqueue(g);
+            AsyncGate gate = new AsyncGate();
+            g = gate;
+            Queue<AsyncGate>? w = this.waiters;
+            if (w == null) {
+                w = new Queue<AsyncGate>();
+                this.waiters = w;
+            }
+            w.Enqueue(gate);
         }
+        if (g == null) { return true; }
         bool acquired = false;
         try {
             await g.Wait();
@@ -51,15 +57,16 @@ public partial class FirebirdConnection : IDbConnection {
             if (!acquired) {
                 bool handoff = false;
                 lock (this.syncLock) {
-                    if (this.waiters != null) {
-                        int n = this.waiters.Count();
+                    Queue<AsyncGate>? w = this.waiters;
+                    if (w != null) {
+                        int n = w.Count();
                         bool removed = false;
                         for (int i = 0; i < n; i = i + 1) {
-                            AsyncGate item = this.waiters.Dequeue();
+                            AsyncGate item = w.Dequeue();
                             if (!removed && item == g) {
                                 removed = true;
                             } else {
-                                this.waiters.Enqueue(item);
+                                w.Enqueue(item);
                             }
                         }
                         if (!removed) { handoff = true; }
@@ -73,10 +80,11 @@ public partial class FirebirdConnection : IDbConnection {
     }
 
     private void ReleaseLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
-            if (this.waiters != null && this.waiters.Count() > 0) {
-                g = this.waiters.Dequeue();
+            Queue<AsyncGate>? w = this.waiters;
+            if (w != null && w.Count() > 0) {
+                g = w.Dequeue();
             } else {
                 this.busy = false;
             }
@@ -117,19 +125,20 @@ public partial class FirebirdConnection : IDbConnection {
             int n = await Socket.RecvOv(this.sock, tmp, need - got);
             if (n <= 0) { return got; }
             NativeMemory.Copy((nint)dst + (nint)(off + got), (nint)tmp, n);
-            if (this.encIn != null) { this.encIn.Translate(dst, off + got, n); }
+            FbArc4? dec = this.encIn;
+            if (dec != null) { dec.Translate(dst, off + got, n); }
             got = got + n;
         }
         return got;
     }
 
-    async bool sendPacket(FbBytes pkt) {
+    async bool sendPacket(FbBytes? pkt) {
         if (pkt == null) {
             this.lastError = "null packet";
             return false;
         }
         int n = 0;
-        byte[] buf = null;
+        byte[] buf = new byte[0];
         try {
             n = pkt.Len();
             if (n < 0) {
@@ -141,7 +150,8 @@ public partial class FirebirdConnection : IDbConnection {
         } finally {
             pkt.Release();
         }
-        if (this.encOut != null) { this.encOut.Translate(buf, 0, n); }
+        FbArc4? enc = this.encOut;
+        if (enc != null) { enc.Translate(buf, 0, n); }
         int off = 0;
         while (off < n) {
             int sent = await Socket.SendBytesAsync(this.sock, buf, off, n - off);
@@ -171,7 +181,7 @@ public partial class FirebirdConnection : IDbConnection {
         return v >= 2147483648 ? v - 4294967296 : v;
     }
 
-    async FbBytes recvAligned(int n) {
+    async FbBytes? recvAligned(int n) {
         if (n < 0 || n > FirebirdConnection.MAX_BLOCK) {
             this.lastError = "malformed block length";
             this.connected = false;
@@ -191,7 +201,7 @@ public partial class FirebirdConnection : IDbConnection {
         }
     }
 
-    async FbBytes recvBlock() {
+    async FbBytes? recvBlock() {
         int n = await this.recvInt();
         if (n < 0) { return null; }
         return await this.recvAligned(n);
@@ -233,13 +243,13 @@ public partial class FirebirdConnection : IDbConnection {
                 }
                 FirebirdConnection.fill(segs, argNum, Convert.ToString(v));
             } else if (kind == FbOp.ARG_STRING || kind == FbOp.ARG_CSTRING || kind == FbOp.ARG_SQL_STATE) {
-                FbBytes s = await this.recvBlock();
+                FbBytes? s = await this.recvBlock();
                 if (s == null) { return e; }
                 argNum = argNum + 1;
                 FirebirdConnection.fill(segs, argNum, s.Text());
                 s.Release();
             } else if (kind == FbOp.ARG_INTERPRETED) {
-                FbBytes s = await this.recvBlock();
+                FbBytes? s = await this.recvBlock();
                 if (s == null) { return e; }
                 segs.Add(s.Text());
                 s.Release();
@@ -275,7 +285,7 @@ public partial class FirebirdConnection : IDbConnection {
         }
     }
 
-    async FbResponse recvResponse() {
+    async FbResponse? recvResponse() {
         int op = await this.recvInt();
         while (op == FbOp.DUMMY) { op = await this.recvInt(); }
         if (op < 0) { return null; }
@@ -287,9 +297,9 @@ public partial class FirebirdConnection : IDbConnection {
         return await this.recvResponse4();
     }
 
-    async FbResponse roundTrip(FbBytes pkt) {
+    async FbResponse? roundTrip(FbBytes pkt) {
         if (!await this.sendPacket(pkt)) { return null; }
-        FbResponse resp = await this.recvResponse();
+        FbResponse? resp = await this.recvResponse();
         if (resp == null) { return null; }
         // 仅在失败时覆盖 lastError，避免后续释放语句等成功往返抹掉真正错误信息。
         if (resp.Failed()) {
@@ -320,7 +330,13 @@ public partial class FirebirdConnection : IDbConnection {
             conn.connected = false;
             return conn;
         }
-        bool ok = await conn.handshake(host, port, database, user, password);
+        bool ok = false;
+        try {
+            ok = await conn.handshake(host, port, database, user, password);
+        } catch (Exception ex) {
+            conn.lastError = ex.Message;
+            ok = false;
+        }
         conn.connected = ok;
         if (!ok) {
             conn.Close();
@@ -339,7 +355,7 @@ public partial class FirebirdConnection : IDbConnection {
         Socket.SetNoDelay(this.sock);
         this.connected = true;
 
-        FbSrp srp = FbSrp.Create();
+        FbSrp? srp = FbSrp.Create();
         if (srp == null) {
             this.lastError = "no secure random source for the SRP exchange";
             return false;
@@ -353,7 +369,7 @@ public partial class FirebirdConnection : IDbConnection {
             srp.Release();
         }
 
-        FbResponse att = await this.roundTrip(FirebirdConnection.AttachPacket(db, user, this.authData));
+        FbResponse? att = await this.roundTrip(FirebirdConnection.AttachPacket(db, user, this.authData));
         if (att == null) { return false; }
         try {
             if (att.Failed()) { return false; }
@@ -422,23 +438,24 @@ public partial class FirebirdConnection : IDbConnection {
         b.Raw(v.Substring(off, v.Length - off));
     }
 
-    async FbBytes answerSrpChallenge(FbBytes data, FbSrp srp, string user, string password, out FbBytes sessionKey) {
-        sessionKey = null;
+    async FbBytes? answerSrpChallenge(FbBytes data, FbSrp srp, string user, string password, out FbBytes sessionKey) {
+        sessionKey = FbBytes.Empty();
         if (this.plugin != "Srp" && this.plugin != "Srp256") {
             data.Release();
             this.lastError = "the server asked for the " + this.plugin
                 + " authentication plugin, which this driver does not implement";
             return null;
         }
-        if (data.Len() == 0) {
-            data.Release();
+        FbBytes chData = data;
+        if (chData.Len() == 0) {
+            chData.Release();
             if (!await this.sendPacket(FirebirdConnection.ContAuth(srp.Public(), this.plugin, "Srp256,Srp"))) {
                 return null;
             }
             int op2 = await this.recvInt();
             while (op2 == FbOp.DUMMY) { op2 = await this.recvInt(); }
             if (op2 == FbOp.RESPONSE) {
-                FbResponse r = await this.recvResponse4();
+                FbResponse? r = await this.recvResponse4();
                 if (r != null) { this.lastError = r.Err().Message(); r.Release(); }
                 return null;
             }
@@ -446,35 +463,39 @@ public partial class FirebirdConnection : IDbConnection {
                 this.lastError = "unexpected authentication response " + Convert.ToString(op2);
                 return null;
             }
-            data = await this.recvBlock();
-            if (data == null) { return null; }
+            FbBytes? nextData = await this.recvBlock();
+            if (nextData == null) { return null; }
+            chData = nextData;
             for (int skipIdx = 0; skipIdx < 3; skipIdx = skipIdx + 1) {
-                FbBytes skip = await this.recvBlock();
-                if (skip == null) { data.Release(); return null; }
+                FbBytes? skip = await this.recvBlock();
+                if (skip == null) { chData.Release(); return null; }
                 skip.Release();
             }
         }
-        FbBytes salt = null;
-        FbBytes keyHex = null;
-        FbBytes serverPub = null;
+        FbBytes? salt = null;
+        FbBytes? keyHex = null;
+        FbBytes? serverPub = null;
         try {
-            if (data.Len() < 4) {
+            if (chData.Len() < 4) {
                 this.lastError = "the server sent no SRP challenge (login refused)";
                 return null;
             }
-            int saltLen = (data.At(0) & 255) | ((data.At(1) & 255) << 8);
-            if (saltLen < 0 || saltLen + 4 > data.Len()) {
+            int saltLen = (chData.At(0) & 255) | ((chData.At(1) & 255) << 8);
+            if (saltLen < 0 || saltLen + 4 > chData.Len()) {
                 this.lastError = "malformed SRP challenge";
                 return null;
             }
-            salt = data.Slice(2, saltLen);
-            keyHex = data.Slice(4 + saltLen, data.Len() - 4 - saltLen);
-            serverPub = FbBytes.FromHex(keyHex.Text());
-            if (serverPub == null || serverPub.Len() == 0) {
+            FbBytes saltSlice = chData.Slice(2, saltLen);
+            salt = saltSlice;
+            FbBytes keyHexSlice = chData.Slice(4 + saltLen, chData.Len() - 4 - saltLen);
+            keyHex = keyHexSlice;
+            FbBytes sp = FbBytes.FromHex(keyHexSlice.Text());
+            serverPub = sp;
+            if (sp.Len() == 0) {
                 this.lastError = "malformed SRP server public key";
                 return null;
             }
-            FbSrpProof proof = srp.Prove(FbSrp.NormalizeUser(user), password, salt, serverPub, this.plugin == "Srp256");
+            FbSrpProof? proof = srp.Prove(FbSrp.NormalizeUser(user), password, saltSlice, sp, this.plugin == "Srp256");
             if (proof == null) {
                 this.lastError = "the SRP challenge could not be answered";
                 return null;
@@ -485,15 +506,15 @@ public partial class FirebirdConnection : IDbConnection {
             if (salt != null) { salt.Release(); }
             if (keyHex != null) { keyHex.Release(); }
             if (serverPub != null) { serverPub.Release(); }
-            if (data != null) { data.Release(); }
+            chData.Release();
         }
     }
 
-    async bool finishCondAccept(FbBytes sessionKey) {
+    async bool finishCondAccept(FbBytes? sessionKey, bool hasSessionKey) {
         if (!await this.sendPacket(FirebirdConnection.ContAuth(this.authData, this.plugin, "Srp256,Srp"))) {
             return false;
         }
-        FbResponse resp = await this.recvResponse();
+        FbResponse? resp = await this.recvResponse();
         if (resp == null) { return false; }
         if (resp.Failed()) {
             this.lastError = resp.Err().Message();
@@ -502,7 +523,7 @@ public partial class FirebirdConnection : IDbConnection {
         }
         string enc = FirebirdConnection.GuessWireCrypt(resp.Buf());
         resp.Release();
-        if (enc.Length > 0 && this.wantCrypt && sessionKey != null) {
+        if (enc.Length > 0 && this.wantCrypt && hasSessionKey && sessionKey != null) {
             if (enc != "Arc4") {
                 this.lastError = "the server offers only the " + enc
                     + " wire encryption plugin, which this driver does not"
@@ -511,7 +532,8 @@ public partial class FirebirdConnection : IDbConnection {
             }
             if (!await this.startCrypt(sessionKey)) { return false; }
             // 握手已认证会话，attach 参数块不再重复证明。
-            this.authData.Release();
+            FbBytes? prevAd = this.authData;
+            if (prevAd != null) { prevAd.Release(); }
             this.authData = FbBytes.Empty();
         }
         return true;
@@ -523,7 +545,7 @@ public partial class FirebirdConnection : IDbConnection {
         if (op < 0) { return false; }
         if (op == FbOp.REJECT) { this.lastError = "the server rejected the connection"; return false; }
         if (op == FbOp.RESPONSE) {
-            FbResponse r = await this.recvResponse4();
+            FbResponse? r = await this.recvResponse4();
             if (r != null) {
                 this.lastError = r.Err().Message().Length == 0 ? "the server refused the connection" : r.Err().Message();
                 r.Release();
@@ -546,48 +568,50 @@ public partial class FirebirdConnection : IDbConnection {
             this.lastError = "the server accepted without authentication data";
             return false;
         }
-        FbBytes data = await this.recvBlock();
+        FbBytes? data = await this.recvBlock();
         if (data == null) { return false; }
-        FbBytes pluginName = await this.recvBlock();
+        FbBytes? pluginName = await this.recvBlock();
         if (pluginName == null) { data.Release(); return false; }
         this.plugin = pluginName.Text();
         pluginName.Release();
         int authenticated = await this.recvInt();
         if (!this.connected) { data.Release(); return false; }
-        FbBytes keys = await this.recvBlock();
+        FbBytes? keys = await this.recvBlock();
         if (keys == null) { data.Release(); return false; }
         keys.Release();
 
-        FbBytes sessionKey = null;
+        FbBytes sessionKey = FbBytes.Empty();
+        bool hasSessionKey = false;
         if (authenticated == 0) {
             this.authData = await this.answerSrpChallenge(data, srp, user, password, out sessionKey);
             if (this.authData == null) {
-                if (sessionKey != null) { sessionKey.Release(); }
+                sessionKey.Release();
                 return false;
             }
+            hasSessionKey = true;
         } else {
             data.Release();
             this.authData = FbBytes.Empty();
         }
         try {
-            return op == FbOp.COND_ACCEPT ? await this.finishCondAccept(sessionKey) : true;
+            return op == FbOp.COND_ACCEPT ? await this.finishCondAccept(sessionKey, hasSessionKey) : true;
         } finally {
-            if (sessionKey != null) { sessionKey.Release(); }
+            sessionKey.Release();
         }
     }
 
-    async FbResponse recvResponse4() {
+    async FbResponse? recvResponse4() {
         int handle = await this.recvInt();
         if (!this.connected) { return null; }
-        FbBytes oid = await this.recvAligned(8);
+        FbBytes? oid = await this.recvAligned(8);
         if (oid == null) { return null; }
-        FbBytes buf = await this.recvBlock();
+        FbBytes? buf = await this.recvBlock();
         if (buf == null) { oid.Release(); return null; }
         FbError err = await this.recvStatus();
         return FbResponse.Of(handle, oid, buf, err);
     }
 
-    static FbBytes ContAuth(FbBytes authData, string plugin, string pluginList) {
+    static FbBytes ContAuth(FbBytes? authData, string? plugin, string? pluginList) {
         FbBuf p = new FbBuf();
         p.Int(FbOp.CONT_AUTH);
         p.Str(authData != null ? authData.Hex() : "");
@@ -613,7 +637,7 @@ public partial class FirebirdConnection : IDbConnection {
         return sp > 0 ? names.Substring(0, sp) : names;
     }
 
-    async bool startCrypt(FbBytes sessionKey) {
+    async bool startCrypt(FbBytes? sessionKey) {
         if (sessionKey == null || sessionKey.Len() == 0) {
             this.lastError = "missing SRP session key";
             return false;
@@ -627,7 +651,7 @@ public partial class FirebirdConnection : IDbConnection {
         this.encOut = new FbArc4(sessionKey);
         this.encIn = new FbArc4(sessionKey);
         this.cryptPlugin = "Arc4";
-        FbResponse resp = await this.recvResponse();
+        FbResponse? resp = await this.recvResponse();
         if (resp == null) { return false; }
         if (resp.Failed()) {
             this.lastError = resp.Err().Message();
@@ -638,7 +662,7 @@ public partial class FirebirdConnection : IDbConnection {
         return true;
     }
 
-    static FbBytes AttachPacket(string database, string user, FbBytes authData) {
+    static FbBytes AttachPacket(string database, string user, FbBytes? authData) {
         FbBuf dpb = new FbBuf();
         dpb.U8(FbOp.DPB_VERSION1);
         FirebirdConnection.writeClumplet(dpb, FbOp.DPB_LC_CTYPE, "UTF8");

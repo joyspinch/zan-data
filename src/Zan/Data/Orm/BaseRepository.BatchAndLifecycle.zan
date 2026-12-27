@@ -49,11 +49,14 @@ public partial class BaseRepository<T> {
 
     private UpdateQuery<T> PrepareSoftDeleteUpdate() {
         Meta m = Meta.For<T>();
-        UpdateQuery<T> u = this.Update().Set(m.SoftDeleteCol.Col, 1);
-        if (m.UpdateAtCol != null) {
+        Col? sd = m.SoftDeleteCol;
+        if (sd == null) { throw new InvalidOperationException("entity has no soft delete column"); }
+        UpdateQuery<T> u = this.Update().Set(sd.Col, 1);
+        Col? ua = m.UpdateAtCol;
+        if (ua != null) {
             long nowSec = BaseRepository<T>.NowUnixSeconds();
-            if (m.UpdateAtCol.I64) { u.Set(m.UpdateAtCol.Col, nowSec); }
-            else { u.Set(m.UpdateAtCol.Col, (int)nowSec); }
+            if (ua.I64) { u.Set(ua.Col, nowSec); }
+            else { u.Set(ua.Col, (int)nowSec); }
         }
         return u;
     }
@@ -237,7 +240,7 @@ public partial class BaseRepository<T> {
     public int UpdateBatchCase(List<T> entities, int chunkSize = 200) {
         if (entities == null || entities.Count == 0) { return 0; }
         Meta meta = Meta.For<T>();
-        Col pk = meta.SinglePkCol;
+        Col? pk = meta.SinglePkCol;
         if (pk == null || pk.Kind != 0) { return this.UpdateBatch(entities); }
 
         List<Col> setCols = new List<Col>();
@@ -266,7 +269,9 @@ public partial class BaseRepository<T> {
             return aff;
         }
 
-        IUnitOfWork tx = this.zsql.CreateUnitOfWork();
+        IZanSql? z = this.zsql;
+        if (z == null) { return this.UpdateRows(this.GetExecutor(), BaseRepository<T>.UpdateSources(entities)); }
+        IUnitOfWork tx = z.CreateUnitOfWork();
         int totalAff = 0;
         try {
             for (int i = 0; i < chunks.Count; i = i + 1) {
@@ -286,7 +291,7 @@ public partial class BaseRepository<T> {
     public async int UpdateBatchCaseAsync(List<T> entities, int chunkSize = 200) {
         if (entities == null || entities.Count == 0) { return 0; }
         Meta meta = Meta.For<T>();
-        Col pk = meta.SinglePkCol;
+        Col? pk = meta.SinglePkCol;
         if (pk == null || pk.Kind != 0) { return await this.UpdateBatchAsync(entities); }
 
         List<Col> setCols = new List<Col>();
@@ -316,7 +321,9 @@ public partial class BaseRepository<T> {
             return aff;
         }
 
-        IUnitOfWork tx = await this.zsql.CreateUnitOfWorkAsync();
+        IZanSql? z = this.zsql;
+        if (z == null) { return await this.UpdateRowsAsync(this.GetExecutor(), BaseRepository<T>.UpdateSources(entities)); }
+        IUnitOfWork tx = await z.CreateUnitOfWorkAsync();
         int totalAff = 0;
         try {
             try {

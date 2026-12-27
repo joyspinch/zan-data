@@ -26,7 +26,7 @@ namespace Zan.Data.MySql;
 // db.Close();
 public class MySqlSyncConnection : IDbConnection {
     nint sock;
-    private MySqlConnection secureWire;
+    private MySqlConnection? secureWire;
     bool connected;
     string lastError;
     int lastNumber;             // 服务器返回的错误码，无错误时为 0
@@ -48,12 +48,12 @@ public class MySqlSyncConnection : IDbConnection {
         this.hadError = false;
         this.stmtBySql = new Dictionary<string, int>();
         this.stmtOrder = new Queue<string>();
-        this.syncInBuf = null;
+        this.syncInBuf = MySqlWire.emptyBytes;
         this.syncInHead = 0;
         this.syncInTail = 0;
         this.hdrBuf = new byte[4];
-        this.payBuf = null;
-        this.txBuf = null;
+        this.payBuf = MySqlWire.emptyBytes;
+        this.txBuf = MySqlWire.emptyBytes;
         this.colTypesScratch = new List<int>();
         this.colFlagsScratch = new List<int>();
     }
@@ -91,9 +91,10 @@ public class MySqlSyncConnection : IDbConnection {
     // 将 <paramref name="need"/> 字节读入
     // <paramref name="dst"/> 的 <paramref name="off"/> 偏移处（经 16 KiB 连接读缓冲合批系统调用）。
     int recvExact(byte[] dst, int off, int need) {
-        if (this.secureWire != null) { return await this.secureWire.ReadExactAsync(dst, off, need); }
+        MySqlConnection? sw = this.secureWire;
+        if (sw != null) { return await sw.ReadExactAsync(dst, off, need); }
         if (need <= 0) { return 0; }
-        if (this.syncInBuf == null) {
+        if (this.syncInBuf == null || this.syncInBuf.Length < 16385) {
             this.syncInBuf = new byte[16385];
             this.syncInHead = 0;
             this.syncInTail = 0;
@@ -123,7 +124,7 @@ public class MySqlSyncConnection : IDbConnection {
     }
 
     // 读取一个协议数据包，返回其有效载荷，
-    // 长度记录在 <c>lastLen</c>；连接关闭时返回 null。
+    // 长度记录在 <c>lastLen</c>；连接关闭时返回 emptyBytes 且 lastLen = -1。
     // Continuations share a 64 MiB logical-message budget; a zero-length
     // terminator is valid even at the budget. An incomplete message cannot
     // leave a reusable session or return its already-received prefix.
@@ -136,20 +137,20 @@ public class MySqlSyncConnection : IDbConnection {
         try {
             while (true) {
                 int got = this.recvExact(hdr, 0, 4);
-                if (got < 4) { this.lastError = "truncated MySQL packet header"; return null; }
+                if (got < 4) { this.lastError = "truncated MySQL packet header"; return MySqlWire.emptyBytes; }
                 int len = (hdr[0]&255) | ((hdr[1]&255)<<8) | ((hdr[2]&255)<<16);
                 this.lastSeq = hdr[3] & 255;
                 int nextLen = MySqlPacketBounds.AppendLength(totalLen, len);
                 if (nextLen < 0) {
                     this.lastError = "MySQL message exceeds 64 MiB receive limit";
-                    return null;
+                    return MySqlWire.emptyBytes;
                 }
                 if (len > 0) {
                     byte[] merged = new byte[nextLen + 1];
                     if (totalLen > 0) { NativeMemory.Copy((nint)merged, (nint)pay, totalLen); }
                     pay = merged;
                     int body = this.recvExact(pay, totalLen, len);
-                    if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                    if (body < len) { this.lastError = "truncated MySQL packet body"; return MySqlWire.emptyBytes; }
                 }
                 totalLen = nextLen;
                 if (len < MySqlPacketBounds.MaxChunkBytes) {
@@ -167,26 +168,26 @@ public class MySqlSyncConnection : IDbConnection {
     // 查询热路径专用收包：单分片包复用连接级 payBuf，零每包堆分配。
     byte[] readPacketPooled() {
         byte[] hdr = this.hdrBuf;
-        byte[] pay = null;
+        byte[] pay = MySqlWire.emptyBytes;
         int totalLen = 0;
         this.lastLen = -1;
         bool complete = false;
         try {
             while (true) {
                 int got = this.recvExact(hdr, 0, 4);
-                if (got < 4) { this.lastError = "truncated MySQL packet header"; return null; }
+                if (got < 4) { this.lastError = "truncated MySQL packet header"; return MySqlWire.emptyBytes; }
                 int len = (hdr[0]&255) | ((hdr[1]&255)<<8) | ((hdr[2]&255)<<16);
                 this.lastSeq = hdr[3] & 255;
                 int nextLen = MySqlPacketBounds.AppendLength(totalLen, len);
                 if (nextLen < 0) {
                     this.lastError = "MySQL message exceeds 64 MiB receive limit";
-                    return null;
+                    return MySqlWire.emptyBytes;
                 }
                 if (totalLen == 0 && len < MySqlPacketBounds.MaxChunkBytes) {
                     pay = this.ensurePayBuf(len);
                     if (len > 0) {
                         int body = this.recvExact(pay, 0, len);
-                        if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                        if (body < len) { this.lastError = "truncated MySQL packet body"; return MySqlWire.emptyBytes; }
                     }
                     pay[len] = (byte)0;
                     this.lastLen = len;
@@ -198,13 +199,13 @@ public class MySqlSyncConnection : IDbConnection {
                     if (totalLen > 0) { NativeMemory.Copy((nint)merged, (nint)pay, totalLen); }
                     pay = merged;
                     int body = this.recvExact(pay, totalLen, len);
-                    if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                    if (body < len) { this.lastError = "truncated MySQL packet body"; return MySqlWire.emptyBytes; }
                 }
                 totalLen = nextLen;
                 if (len < MySqlPacketBounds.MaxChunkBytes) {
                     this.lastLen = totalLen;
                     complete = true;
-                    return pay != null ? pay : this.ensurePayBuf(0);
+                    return totalLen > 0 ? pay : this.ensurePayBuf(0);
                 }
             }
         } finally {
@@ -213,7 +214,8 @@ public class MySqlSyncConnection : IDbConnection {
     }
 
     int sendAllSync(byte[] buf, int len) {
-        if (this.secureWire != null) { return await this.secureWire.SendRawPacketBytesAsync(buf, len); }
+        MySqlConnection? sw = this.secureWire;
+        if (sw != null) { return await sw.SendRawPacketBytesAsync(buf, len); }
         int off = 0;
         while (off < len) {
             int rem = len - off;
@@ -294,9 +296,10 @@ public class MySqlSyncConnection : IDbConnection {
         MySqlSyncConnection conn = new MySqlSyncConnection();
         // TLS 握手与认证只维护一份实现。保留整个传输对象，避免丢失预读数据或重复关闭套接字。
         if (useTls || (sslCa != null && sslCa.Length > 0)) {
-            conn.secureWire = await MySqlConnection.OpenSecureParamsAsync(host, port, database, user, password, sslCa);
-            conn.connected = conn.secureWire.IsConnected();
-            conn.lastError = conn.secureWire.GetError();
+            MySqlConnection sw = await MySqlConnection.OpenSecureParamsAsync(host, port, database, user, password, sslCa);
+            conn.secureWire = sw;
+            conn.connected = sw.IsConnected();
+            conn.lastError = sw.GetError();
             return conn;
         }
         bool ok = conn.doConnect(host, port, database, user, password);
@@ -591,7 +594,7 @@ public class MySqlSyncConnection : IDbConnection {
         int c = 0;
         for (; c < ncols; c = c + 1) {
             byte[] cd = this.readPacketPooled();
-            if (cd == null) {
+            if (cd.Length == 0 || this.lastLen < 0) {
                 this.lastError = "truncated column definition";
                 this.hadError = true;
                 this.connected = false;
@@ -616,7 +619,7 @@ public class MySqlSyncConnection : IDbConnection {
             colFlags.Add((cd[p+7]&255) | ((cd[p+8]&255) << 8));
         }
         byte[] colEof = this.readPacketPooled();
-        if (colEof == null) {
+        if (colEof.Length == 0 || this.lastLen < 0) {
             this.lastError = "truncated column EOF packet";
             this.hadError = true;
             this.connected = false;
@@ -633,7 +636,7 @@ public class MySqlSyncConnection : IDbConnection {
         int rowCount = 0;
         while (true) {
             byte[] row = this.readPacketPooled();
-            if (row == null) {
+            if (row.Length == 0 || this.lastLen < 0) {
                 this.lastError = "unexpected EOF while reading result rows";
                 this.hadError = true;
                 this.connected = false;
@@ -727,7 +730,7 @@ public class MySqlSyncConnection : IDbConnection {
         if (numCols > 0) { skip = skip + numCols + 1; }
         for (int k = 0; k < skip; k = k + 1) {
             byte[] d = this.readPacket();
-            if (d == null) { this.connected = false; return false; }
+            if (d.Length == 0 || this.lastLen < 0) { this.connected = false; return false; }
         }
         return true;
     }
@@ -736,7 +739,7 @@ public class MySqlSyncConnection : IDbConnection {
     int stmtExecute(int stmtId, DbParams prms) {
         int q = 0;
         byte[] pay = MySqlWire.BuildStmtExecutePayload(stmtId, prms, out q);
-        if (pay == null) {
+        if (pay.Length == 0 || q <= 0) {
             this.lastError = "prepared statement payload too large";
             this.hadError = true;
             return -1;
@@ -845,7 +848,7 @@ public class MySqlSyncConnection : IDbConnection {
         int c = 0;
         for (; c < ncols; c = c + 1) {
             byte[] cd = this.readPacketPooled();
-            if (cd == null) {
+            if (cd.Length == 0 || this.lastLen < 0) {
                 this.lastError = "truncated column definition";
                 this.hadError = true;
                 this.connected = false;
@@ -872,7 +875,7 @@ public class MySqlSyncConnection : IDbConnection {
             colFlags.Add(cflags);
         }
         byte[] colEof = this.readPacketPooled();
-        if (colEof == null) {
+        if (colEof.Length == 0 || this.lastLen < 0) {
             this.lastError = "truncated column EOF packet";
             this.hadError = true;
             this.connected = false;
@@ -889,7 +892,7 @@ public class MySqlSyncConnection : IDbConnection {
         int rowCount = 0;
         while (true) {
             byte[] row = this.readPacketPooled();
-            if (row == null) {
+            if (row.Length == 0 || this.lastLen < 0) {
                 this.lastError = "unexpected EOF while reading binary rows";
                 this.hadError = true;
                 this.connected = false;
@@ -1054,14 +1057,16 @@ public class MySqlSyncConnection : IDbConnection {
     // 未连接时也只做缓存清理。
     public void Close() {
         this.connected = false;
-        this.syncInBuf = null;
+        this.syncInBuf = MySqlWire.emptyBytes;
         this.syncInHead = 0;
         this.syncInTail = 0;
-        this.payBuf = null;
-        this.txBuf = null;
-        this.colTypesScratch = null;
-        this.colFlagsScratch = null;
-        if (this.secureWire != null) { this.secureWire.Close(); this.secureWire = null; }
+        this.payBuf = MySqlWire.emptyBytes;
+        this.txBuf = MySqlWire.emptyBytes;
+        this.colTypesScratch = new List<int>();
+        this.colFlagsScratch = new List<int>();
+        MySqlConnection? sw = this.secureWire;
+        this.secureWire = null;
+        if (sw != null) { sw.Close(); }
         nint s = this.sock;
         this.sock = -1;
         if (s >= 0) {

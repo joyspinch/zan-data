@@ -359,11 +359,13 @@ public class MySqlWire {
         return q - start;
     }
 
-    // 构造 COM_STMT_EXECUTE (0x17) 二进制参数化负载（async 与 sync 共享，超 2GiB 返回 null）。
+    internal static byte[] emptyBytes = new byte[0];
+
+    // 构造 COM_STMT_EXECUTE (0x17) 二进制参数化负载（async 与 sync 共享，超 2GiB 返回 emptyBytes 且 outLen = -1）。
     internal static byte[] BuildStmtExecutePayload(int stmtId, DbParams prms, out int outLen) {
         outLen = 0;
         int maxLen = MySqlWire.CalcStmtExecutePayloadMaxLen(prms);
-        if (maxLen < 0) { return null; }
+        if (maxLen < 0) { outLen = -1; return MySqlWire.emptyBytes; }
         byte[] pay = new byte[maxLen + 1];
         outLen = MySqlWire.WriteStmtExecutePayloadInto(pay, 0, stmtId, prms);
         return pay;

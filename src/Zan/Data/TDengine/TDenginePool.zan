@@ -50,7 +50,7 @@ public class TDenginePool : IDisposable {
     }
 
     // 借出连接：复用空闲连接或扩容新建，达上限时挂起等待直到归还或超时返回 null；池关闭返回 null。
-    public async TDengineConnection AcquireAsync() {
+    public async TDengineConnection? AcquireAsync() {
         PoolOpenAsync<TDengineConnection> open = this.OpenOne;
         Predicate<TDengineConnection> connected = TDenginePool.IsUsable;
         Action<TDengineConnection> close = TDenginePool.CloseConnection;

@@ -32,6 +32,8 @@ namespace Zan.Data.Postgres;
 // 生效）、sslrootcert（PEM；非 Windows 客户端 TLS 必须提供或经
 // <see cref="SetTlsVerify"/> 关校验——与 HttpClient/MySql 同一约束）。
 public partial class PgConnection : IDbConnection, IPoolSessionReset {
+    internal static byte[] emptyBytes = new byte[0];
+
     public bool NeedsAsyncPoolReset() { return this.inTxn && this.HasAsyncTls(); }
     public async bool ResetForPoolAsync() {
         bool ok = false;
@@ -47,8 +49,8 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         return ok;
     }
     nint sock;
-    TlsStream tls;  // 非空 = 异步通道已加密
-    TlsEngine syncTls;  // 非空 = 同步通道已加密（直接驱动引擎）
+    TlsStream? tls;  // 非空 = 异步通道已加密
+    TlsEngine? syncTls;  // 非空 = 同步通道已加密（直接驱动引擎）
     byte[] tlsIn;  // 同步 TLS 的密文读缓冲
     bool connected;
     string lastError;
@@ -79,9 +81,9 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     List<string> paramValsScratch;
     object syncLock;
     bool busy;
-    Queue<AsyncGate> waiters;
+    Queue<AsyncGate>? waiters;
     byte[] hdrBuf;
-    IoPipe readPipe;
+    IoPipe? readPipe;
     // 连接级命名预编译语句缓存（原始 SQL -> 服务端语句名 "z1","z2"...）
     // 命中时跳过 ToDollarParams 与 Parse 帧，直接发 Bind+Describe+Execute+Sync。
     // PgBouncer transaction pooling 等无状态代理场景可设 stmtCacheEnabled = false。
@@ -112,32 +114,39 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     }
 
     async bool AcquireLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (!this.busy) {
                 this.busy = true;
                 return true;
             }
-            g = new AsyncGate();
-            if (this.waiters == null) { this.waiters = new Queue<AsyncGate>(); }
-            this.waiters.Enqueue(g);
+            AsyncGate created = new AsyncGate();
+            g = created;
+            Queue<AsyncGate>? wq = this.waiters;
+            if (wq == null) {
+                wq = new Queue<AsyncGate>();
+                this.waiters = wq;
+            }
+            wq.Enqueue(created);
         }
+        AsyncGate gate = g != null ? g : new AsyncGate();
         bool acquired = false;
         try {
-            await g.Wait();
+            await gate.Wait();
             acquired = true;
             return true;
         } finally {
-            g.Close();
+            gate.Close();
             if (!acquired) {
                 bool foundInQueue = false;
                 lock (this.syncLock) {
-                    if (this.waiters != null) {
-                        int n = this.waiters.Count();
+                    Queue<AsyncGate>? wq2 = this.waiters;
+                    if (wq2 != null) {
+                        int n = wq2.Count();
                         for (int i = 0; i < n; i = i + 1) {
-                            AsyncGate cur = this.waiters.Dequeue();
-                            if (cur == g) { foundInQueue = true; }
-                            else { this.waiters.Enqueue(cur); }
+                            AsyncGate cur = wq2.Dequeue();
+                            if (cur == gate) { foundInQueue = true; }
+                            else { wq2.Enqueue(cur); }
                         }
                     }
                 }
@@ -147,10 +156,11 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     }
 
     void ReleaseLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
-            if (this.waiters != null && this.waiters.Count() > 0) {
-                g = this.waiters.Dequeue();
+            Queue<AsyncGate>? wq = this.waiters;
+            if (wq != null && wq.Count() > 0) {
+                g = wq.Dequeue();
             } else {
                 this.busy = false;
             }
@@ -182,7 +192,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         this.sock = -1;
         this.tls = null;
         this.syncTls = null;
-        this.tlsIn = null;
+        this.tlsIn = PgConnection.emptyBytes;
         this.connected = false;
         this.lastError = "";
         this.lastAffected = 0;
@@ -199,16 +209,17 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         this.connectTimeout = 0;
         this.backendPid = 0;
         this.backendSecret = 0;
-        this.bb = null;
+        this.bb = PgConnection.emptyBytes;
         this.bp = 0;
-        this.payBuf = null;
-        this.msgBuf = null;
-        this.syncInBuf = null;
+        this.payBuf = PgConnection.emptyBytes;
+        this.msgBuf = PgConnection.emptyBytes;
+        this.syncInBuf = PgConnection.emptyBytes;
         this.syncInHead = 0;
         this.syncInTail = 0;
         this.colOidsScratch = new List<int>();
         this.paramValsScratch = new List<string>();
         this.syncLock = new object();
+        this.waiters = null;
         this.hdrBuf = new byte[6];
         this.readPipe = null;
         this.stmtBySql = new Dictionary<string, string>();
@@ -227,7 +238,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     }
 
     internal void DisposeReadPipe() {
-        IoPipe rp = this.readPipe;
+        IoPipe? rp = this.readPipe;
         this.readPipe = null;
         if (rp != null) { rp.Dispose(); }
     }
@@ -342,13 +353,15 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
 
     // 同步 TLS：把引擎积累的网络密文全部发到套接字。
     int tlsFlushSync() {
-        while (this.syncTls.OutNetLength() > 0) {
-            int toSend = this.syncTls.OutNetLength();
+        TlsEngine? eng = this.syncTls;
+        if (eng == null) { return -1; }
+        while (eng.OutNetLength() > 0) {
+            int toSend = eng.OutNetLength();
             byte[] out1 = new byte[toSend + 1];
-            NativeMemory.Copy(out1, this.syncTls.OutNetBuffer(), toSend);
+            NativeMemory.Copy(out1, eng.OutNetBuffer(), toSend);
             int sent = Socket.Send(this.sock, out1, toSend);
             if (sent <= 0) { return -1; }
-            this.syncTls.DropOutNet(sent);
+            eng.DropOutNet(sent);
         }
         return 0;
     }
@@ -356,9 +369,11 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     // 同步 TLS 收：泵引擎（Step 会消费已喂入的密文）直到能解出
     // 明文；引擎要更多密文时从套接字收一段喂进去。关闭返回 0，致命错误返回 -1。
     int tlsRecvSync(byte[] dst, int want) {
-        if (this.tlsIn == null) { this.tlsIn = new byte[65537]; }
+        TlsEngine? eng = this.syncTls;
+        if (eng == null) { return -1; }
+        if (this.tlsIn == null || this.tlsIn.Length == 0) { this.tlsIn = new byte[65537]; }
         while (true) {
-            int st = this.syncTls.Step();
+            int st = eng.Step();
             if (st < 0) {
                 this.lastError = "TLS step failed";
                 return -1;
@@ -367,24 +382,26 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                 this.lastError = "TLS flush failed";
                 return -1;
             }
-            int avail = this.syncTls.AvailableAppData();
+            int avail = eng.AvailableAppData();
             if (avail > 0) {
                 int toRead = avail > want ? want : avail;
-                int r = this.syncTls.RecvAppData(dst, 0, toRead);
+                int r = eng.RecvAppData(dst, 0, toRead);
                 if (r > 0) { return r; }
             }
-            if (this.syncTls.IsClosed()) { return 0; }
+            if (eng.IsClosed()) { return 0; }
             int n = Socket.Recv(this.sock, this.tlsIn, 65536);
             if (n <= 0) { return n < 0 ? -1 : 0; }
-            this.syncTls.FeedNetwork(this.tlsIn, 0, n);
+            eng.FeedNetwork(this.tlsIn, 0, n);
         }
     }
 
     // 同步 TLS 发：循环加密并冲刷全部字节（防单条 TLS 记录 16 KiB 短写截断）。
     int tlsSendSync(byte[] data, int len) {
+        TlsEngine? eng = this.syncTls;
+        if (eng == null) { return -1; }
         int off = 0;
         while (off < len) {
-            int r = this.syncTls.SendAppData(data, off, len - off);
+            int r = eng.SendAppData(data, off, len - off);
             if (r <= 0) { return -1; }
             if (this.tlsFlushSync() < 0) { return -1; }
             off = off + r;
@@ -399,7 +416,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             this.lastError = "cannot perform sync I/O on async TLS connection";
             return 0;
         }
-        if (this.syncInBuf == null) {
+        if (this.syncInBuf == null || this.syncInBuf.Length == 0) {
             this.syncInBuf = new byte[16385];
             this.syncInHead = 0;
             this.syncInTail = 0;
@@ -489,23 +506,35 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         return this.sendRawSync(buf, len + 5);
     }
 
-    // 收一条后端消息：类型字节 + 大端长度。负载存入复用缓冲 payBuf，
-    // 长度记入 msgLen（含长度域自身）。连接关闭返回 null。
+    // 收一条后端消息：类型字节 + 大端长度。负载存入复用缓冲 payBuf（恒 >= 1024 字节），
+    // 长度记入 msgLen（含长度域自身）。连接关闭或非法帧返回 emptyBytes（Length == 0）。
     byte[] recvMessageSync() {
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[6]; this.hdrBuf = hdr; }
         int got = this.recvExactSync(hdr, 0, 5);
-        if (got < 5) { return null; }
+        if (got < 5) {
+            this.msgType = -1;
+            this.msgLen = -1;
+            return PgConnection.emptyBytes;
+        }
         this.msgType = hdr[0] & 255;
         int blen = ((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
             | ((hdr[3] & 255) << 8) | (hdr[4] & 255);
-        if (blen < 4 || blen > 1073741824) { return null; }
+        if (blen < 4 || blen > 1073741824) {
+            this.msgType = -1;
+            this.msgLen = -1;
+            return PgConnection.emptyBytes;
+        }
         this.msgLen = blen;
         int plen = blen - 4;
         byte[] pay = this.ensurePayBuf(plen);
         if (plen > 0) {
             int g2 = this.recvExactSync(pay, 0, plen);
-            if (g2 < plen) { return null; }
+            if (g2 < plen) {
+                this.msgType = -1;
+                this.msgLen = -1;
+                return PgConnection.emptyBytes;
+            }
         }
         return pay;
     }
@@ -519,27 +548,29 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
 
     async int recvExactAsync(byte[] dst, int off, int need) {
         if (need <= 0) { return 0; }
-        if (this.tls != null) {
+        TlsStream? stream = this.tls;
+        if (stream != null) {
             int have = 0;
             while (have < need) {
                 nint ptr = (nint)dst + (nint)(off + have);
                 int rem = need - have;
-                int syncRead = this.tls.TryRecvPtrSync(ptr, rem);
+                int syncRead = stream.TryRecvPtrSync(ptr, rem);
                 if (syncRead > 0) {
                     have = have + syncRead;
                     continue;
                 }
                 if (syncRead == 0 || syncRead == -2) { return have; }
-                int read = await this.tls.RecvPtrAsync(ptr, rem);
+                int read = await stream.RecvPtrAsync(ptr, rem);
                 if (read <= 0) { return have; }
                 have = have + read;
             }
             return have;
         }
-        if (this.readPipe == null) {
-            this.readPipe = new IoPipe();
+        IoPipe? pipe = this.readPipe;
+        if (pipe == null) {
+            pipe = new IoPipe();
+            this.readPipe = pipe;
         }
-        IoPipe pipe = this.readPipe;
         int got = 0;
         while (got < need) {
             int avail = pipe.ReadableBytes();
@@ -567,7 +598,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     // 同步非阻塞发送快路径：全发完返回 len，遇 EAGAIN 返回已发偏移，致命错误返回 -1。
     int trySendPtrSync(nint ptr, int len) {
         if (len <= 0) { return 0; }
-        TlsStream stream = this.tls;
+        TlsStream? stream = this.tls;
         if (stream != null) {
             long raw = stream.TrySendViewSyncRaw(new StringView(ptr, len));
             if (raw == (long)len) { return len; }
@@ -591,8 +622,9 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     async int sendPtrRemainderAsync(nint ptr, int off, int len) {
         while (off < len) {
             int rem = len - off;
-            int sent = this.tls != null
-                ? await this.tls.SendViewAsync(new StringView(ptr + (nint)off, rem))
+            TlsStream? stream = this.tls;
+            int sent = stream != null
+                ? await stream.SendViewAsync(new StringView(ptr + (nint)off, rem))
                 : await Socket.SendPtrAsync(this.sock, ptr + (nint)off, rem);
             if (sent <= 0) { return -1; }
             off = off + sent;
@@ -652,9 +684,9 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     // status: 1 = 成功, 0 = 缓冲不足需回退异步收包, -1 = 协议帧长度非法。
     byte[] tryRecvMessageFromPipe(out int status) {
         status = 0;
-        if (this.tls != null) { return null; }
-        IoPipe pipe = this.readPipe;
-        if (pipe == null) { return null; }
+        if (this.tls != null) { return PgConnection.emptyBytes; }
+        IoPipe? pipe = this.readPipe;
+        if (pipe == null) { return PgConnection.emptyBytes; }
         int avail = pipe.ReadableBytes();
         if (avail < 5) {
             int cap = pipe.ContiguousWritable();
@@ -665,7 +697,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                     avail = pipe.ReadableBytes();
                 }
             }
-            if (avail < 5) { return null; }
+            if (avail < 5) { return PgConnection.emptyBytes; }
         }
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[6]; this.hdrBuf = hdr; }
@@ -675,7 +707,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             | ((hdr[3] & 255) << 8) | (hdr[4] & 255);
         if (blen < 4 || blen > 1073741824) {
             status = -1;
-            return null;
+            return PgConnection.emptyBytes;
         }
         int plen = blen - 4;
         if (avail - 5 < plen) {
@@ -687,7 +719,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                     avail = pipe.ReadableBytes();
                 }
             }
-            if (avail - 5 < plen) { return null; }
+            if (avail - 5 < plen) { return PgConnection.emptyBytes; }
         }
         pipe.AdvanceReader(5);
         this.msgType = mtype;
@@ -704,17 +736,29 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[6]; this.hdrBuf = hdr; }
         int got = await this.recvExactAsync(hdr, 0, 5);
-        if (got < 5) { return null; }
+        if (got < 5) {
+            this.msgType = -1;
+            this.msgLen = -1;
+            return PgConnection.emptyBytes;
+        }
         this.msgType = hdr[0] & 255;
         int blen = ((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
             | ((hdr[3] & 255) << 8) | (hdr[4] & 255);
-        if (blen < 4 || blen > 1073741824) { return null; }
+        if (blen < 4 || blen > 1073741824) {
+            this.msgType = -1;
+            this.msgLen = -1;
+            return PgConnection.emptyBytes;
+        }
         this.msgLen = blen;
         int plen = blen - 4;
         byte[] pay = this.ensurePayBuf(plen);
         if (plen > 0) {
             int g2 = await this.recvExactAsync(pay, 0, plen);
-            if (g2 < plen) { return null; }
+            if (g2 < plen) {
+                this.msgType = -1;
+                this.msgLen = -1;
+                return PgConnection.emptyBytes;
+            }
         }
         return pay;
     }
@@ -821,7 +865,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     bool tlsUpgradeSync() {
         this.syncInHead = 0;
         this.syncInTail = 0;
-        List<X509Certificate> trust = null;
+        List<X509Certificate>? trust = null;
         if (this.sslRootCert.Length > 0) {
             trust = TlsContext.ReadTrustBundle(this.sslRootCert, true);
             if (trust == null) {
@@ -829,19 +873,20 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                 return false;
             }
         }
-        this.syncTls = TlsEngine.CreateClient(this.host, !this.tlsVerify || !PgConnection.verifyTls, false,
+        TlsEngine eng = TlsEngine.CreateClient(this.host, !this.tlsVerify || !PgConnection.verifyTls, false,
             null, false, null, trust);
-        this.syncTls.StartHandshake();
-        if (this.tlsIn == null) { this.tlsIn = new byte[65537]; }
+        this.syncTls = eng;
+        eng.StartHandshake();
+        if (this.tlsIn == null || this.tlsIn.Length == 0) { this.tlsIn = new byte[65537]; }
         while (true) {
-            int st = this.syncTls.Step();
+            int st = eng.Step();
             if (this.tlsFlushSync() < 0) {
                 this.lastError = "TLS handshake send failed";
                 return false;
             }
             if (st == 1) { return true; }
             if (st < 0) {
-                this.lastError = "TLS handshake failed: " + this.syncTls.LastError();
+                this.lastError = "TLS handshake failed: " + eng.LastError();
                 return false;
             }
             int n = Socket.Recv(this.sock, this.tlsIn, 65536);
@@ -850,7 +895,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                 this.lastError = "server closed connection during TLS handshake";
                 return false;
             }
-            this.syncTls.FeedNetwork(this.tlsIn, 0, n);
+            eng.FeedNetwork(this.tlsIn, 0, n);
         }
         return false;
     }
@@ -925,7 +970,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (!this.authLoopSync()) { return false; }
         while (true) {
             byte[] pay = this.recvMessageSync();
-            if (pay == null) {
+            if (pay.Length == 0) {
                 this.lastError = "connection closed during startup";
                 return false;
             }
@@ -971,7 +1016,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (this.sslMode != 0) {
             int rsp = await this.sslNegotiateAsync();
             if (rsp == 83) {  // 'S'
-                TlsContext ctx = TlsContext.CreateClient();
+                TlsContext? ctx = TlsContext.CreateClient();
                 if (ctx == null) {
                     this.lastError = "TLS init failed: " + TlsStream.LastError();
                     return false;
@@ -982,8 +1027,9 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                     return false;
                 }
                 this.DisposeReadPipe();
-                this.tls = await TlsStream.ConnectAsync(ctx, this.sock, this.host, 15000);
-                if (this.tls == null) {
+                TlsStream? connectedTls = await TlsStream.ConnectAsync(ctx, this.sock, this.host, 15000);
+                this.tls = connectedTls;
+                if (connectedTls == null) {
                     this.lastError = "TLS handshake failed: " + TlsStream.LastError();
                     return false;
                 }
@@ -1007,7 +1053,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (!await this.authLoopAsync()) { return false; }
         while (true) {
             byte[] pay = await this.recvMessageAsync();
-            if (pay == null) {
+            if (pay.Length == 0) {
                 this.lastError = "connection closed during startup";
                 return false;
             }
@@ -1051,13 +1097,13 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     bool authLoopSync() {
         string clientNonceB64 = "";
         string clientFirstBare = "";
-        byte[] serverKey = null;
+        byte[] serverKey = PgConnection.emptyBytes;
         string authMessage = "";
         bool scramActive = false;
         bool scramVerified = false;
         while (true) {
             byte[] pay = this.recvMessageSync();
-            if (pay == null) {
+            if (pay.Length == 0) {
                 this.lastError = "connection closed during authentication";
                 return false;
             }
@@ -1181,7 +1227,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                 continue;
             }
             if (code == 12) {  // AuthenticationSASLFinal
-                if (!scramActive || serverKey == null || authMessage.Length == 0) {
+                if (!scramActive || serverKey.Length == 0 || authMessage.Length == 0) {
                     this.lastError = "unexpected SCRAM final message";
                     return false;
                 }
@@ -1190,7 +1236,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                     authMessage.Length);
                 byte[] serverSig = Hmac.Sha256(serverKey, 32, authBytes2,
                     authMessage.Length);
-                if (serverSig == null) { this.lastError = "SCRAM HMAC failed"; return false; }
+                if (serverSig == null || serverSig.Length == 0) { this.lastError = "SCRAM HMAC failed"; return false; }
                 string expect = "v=" + Base64.Encode(serverSig.ToStr(0, 32), 32);
                 if (verifier != expect) {
                     this.lastError = "SCRAM server signature mismatch";
@@ -1212,13 +1258,13 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
     async bool authLoopAsync() {
         string clientNonceB64 = "";
         string clientFirstBare = "";
-        byte[] serverKey = null;
+        byte[] serverKey = PgConnection.emptyBytes;
         string authMessage = "";
         bool scramActive = false;
         bool scramVerified = false;
         while (true) {
             byte[] pay = await this.recvMessageAsync();
-            if (pay == null) {
+            if (pay.Length == 0) {
                 this.lastError = "connection closed during authentication";
                 return false;
             }
@@ -1342,7 +1388,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                 continue;
             }
             if (code == 12) {
-                if (!scramActive || serverKey == null || authMessage.Length == 0) {
+                if (!scramActive || serverKey.Length == 0 || authMessage.Length == 0) {
                     this.lastError = "unexpected SCRAM final message";
                     return false;
                 }
@@ -1351,7 +1397,7 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
                     authMessage.Length);
                 byte[] serverSig = Hmac.Sha256(serverKey, 32, authBytes2,
                     authMessage.Length);
-                if (serverSig == null) { this.lastError = "SCRAM HMAC failed"; return false; }
+                if (serverSig == null || serverSig.Length == 0) { this.lastError = "SCRAM HMAC failed"; return false; }
                 string expect = "v=" + Base64.Encode(serverSig.ToStr(0, 32), 32);
                 if (verifier != expect) {
                     this.lastError = "SCRAM server signature mismatch";

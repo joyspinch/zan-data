@@ -16,8 +16,8 @@ public class SqliteDataReader : IDataReader {
     bool hasRow;
     private bool reading;
     int fieldCount;
-    Dict<string, int> colMap;
-    List<string> colNames;
+    Dict<string, int>? colMap;
+    List<string>? colNames;
 
     [DllImport("sqlite3")]
     static extern int sqlite3_step(nint stmt);
@@ -123,8 +123,9 @@ public class SqliteDataReader : IDataReader {
         if (i < 0 || i >= this.fieldCount) {
             throw new IndexOutOfRangeException("column index out of range");
         }
-        if (this.colNames != null && i < this.colNames.Count) {
-            return this.colNames[i];
+        List<string>? names = this.colNames;
+        if (names != null && i < names.Count) {
+            return names[i];
         }
         if (this.reading) { throw new InvalidOperationException("reader already advancing"); }
         if (this.closed || this.stmt == 0) {
@@ -148,18 +149,20 @@ public class SqliteDataReader : IDataReader {
     // 根据列名获取列序号（0-based）；未找到返回 -1。
     public int GetOrdinal(string name) {
         if (name == null) { return -1; }
-        if (this.colMap == null) {
-            this.colMap = new Dict<string, int>();
+        Dict<string, int>? map = this.colMap;
+        if (map == null) {
+            map = new Dict<string, int>();
             int count = this.fieldCount;
             for (int i = 0; i < count; i = i + 1) {
                 string colName = this.GetName(i);
-                if (!this.colMap.ContainsKey(colName)) {
-                    this.colMap.Add(colName, i);
+                if (!map.ContainsKey(colName)) {
+                    map.Add(colName, i);
                 }
             }
+            this.colMap = map;
         }
         int idx = 0;
-        if (this.colMap.TryGetValue(name, out idx)) {
+        if (map.TryGetValue(name, out idx)) {
             return idx;
         }
         return -1;

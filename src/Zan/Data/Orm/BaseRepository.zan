@@ -7,9 +7,9 @@ namespace Zan.Data.Orm;
 
 // ZanSql 泛型仓储基类，封装常规同步/异步 CRUD（未绑定 uow 时委托至 zsql）。
 public partial class BaseRepository<T> {
-    public IZanSql zsql;
-    public IUnitOfWork uow;
-    private IDbExecutor directExec;
+    public IZanSql? zsql;
+    public IUnitOfWork? uow;
+    private IDbExecutor? directExec;
 
     public BaseRepository() {
         this.zsql = ZanSql.Current;
@@ -17,19 +17,19 @@ public partial class BaseRepository<T> {
         this.directExec = null;
     }
 
-    public BaseRepository(IZanSql zsql) {
+    public BaseRepository(IZanSql? zsql) {
         this.zsql = zsql;
         this.uow = null;
         this.directExec = null;
     }
 
-    public BaseRepository(IDbConnection db) {
+    public BaseRepository(IDbConnection? db) {
         this.zsql = ZanSql.FromConnection(db);
         this.uow = null;
         this.directExec = null;
     }
 
-    public BaseRepository(IZanSql zsql, IUnitOfWork uow) {
+    public BaseRepository(IZanSql? zsql, IUnitOfWork? uow) {
         this.zsql = zsql;
         this.uow = uow;
         this.directExec = null;
@@ -39,25 +39,29 @@ public partial class BaseRepository<T> {
         if (exec is IZanSql) { return new BaseRepository<T>((IZanSql)exec); }
         if (exec is IUnitOfWork) { return new BaseRepository<T>(null, (IUnitOfWork)exec); }
         if (exec is IDbConnection) { return new BaseRepository<T>((IDbConnection)exec); }
-        BaseRepository<T> r = new BaseRepository<T>((IZanSql)null);
+        BaseRepository<T> r = new BaseRepository<T>((IZanSql?)null);
         r.directExec = exec;
         return r;
     }
 
-    public IZanSql Orm { get { return this.zsql; } }
+    public IZanSql? Orm { get { return this.zsql; } }
 
-    public IUnitOfWork UnitOfWork {
+    public IUnitOfWork? UnitOfWork {
         get { return this.uow; }
         set { this.uow = value; }
     }
 
     public IDbExecutor GetExecutor() {
-        if (this.uow != null) { return this.uow; }
-        if (this.directExec != null) { return this.directExec; }
-        return this.zsql;
+        IUnitOfWork? u = this.uow;
+        if (u != null) { return u; }
+        IDbExecutor? d = this.directExec;
+        if (d != null) { return d; }
+        IZanSql? z = this.zsql;
+        if (z != null) { return z; }
+        throw new InvalidOperationException("BaseRepository: no active database executor");
     }
 
-    public void Attach(IUnitOfWork uow) { this.uow = uow; }
+    public void Attach(IUnitOfWork? uow) { this.uow = uow; }
     public void Detach() { this.uow = null; }
 
     public SelectQuery<T> Select() { return this.GetExecutor().Select<T>(); }
@@ -387,7 +391,7 @@ public partial class BaseRepository<T> {
     private int UpdateRows(IDbExecutor exec, EntityRows<T> rows) {
         int count = rows.RowCount();
         if (count == 0) { return 0; }
-        List<Col> order = null;
+        List<Col> order = new List<Col>();
         string sql = Update.BuildBatchSql(exec, Meta.For<T>(), out order);
         if (sql.Length == 0) { return 0; }
         int aff = 0;
@@ -401,7 +405,7 @@ public partial class BaseRepository<T> {
     private async int UpdateRowsAsync(IDbExecutor exec, EntityRows<T> rows) {
         int count = rows.RowCount();
         if (count == 0) { return 0; }
-        List<Col> order = null;
+        List<Col> order = new List<Col>();
         string sql = Update.BuildBatchSql(exec, Meta.For<T>(), out order);
         if (sql.Length == 0) { return 0; }
         int aff = 0;
@@ -416,10 +420,11 @@ public partial class BaseRepository<T> {
     public int UpdateBatch(List<T> entities) {
         if (entities == null || entities.Count == 0) { return 0; }
         EntityRows<T> rows = BaseRepository<T>.UpdateSources(entities);
-        if (this.uow != null || this.zsql == null || entities.Count == 1) {
+        IZanSql? z = this.zsql;
+        if (this.uow != null || z == null || entities.Count == 1) {
             return this.UpdateRows(this.GetExecutor(), rows);
         }
-        IUnitOfWork tx = this.zsql.CreateUnitOfWork();
+        IUnitOfWork tx = z.CreateUnitOfWork();
         int aff = 0;
         try {
             aff = this.UpdateRows(tx, rows);
@@ -435,10 +440,11 @@ public partial class BaseRepository<T> {
     public async int UpdateBatchAsync(List<T> entities) {
         if (entities == null || entities.Count == 0) { return 0; }
         EntityRows<T> rows = BaseRepository<T>.UpdateSources(entities);
-        if (this.uow != null || this.zsql == null || entities.Count == 1) {
+        IZanSql? z = this.zsql;
+        if (this.uow != null || z == null || entities.Count == 1) {
             return await this.UpdateRowsAsync(this.GetExecutor(), rows);
         }
-        IUnitOfWork tx = await this.zsql.CreateUnitOfWorkAsync();
+        IUnitOfWork tx = await z.CreateUnitOfWorkAsync();
         int aff = 0;
         try {
             try {

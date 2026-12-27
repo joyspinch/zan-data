@@ -620,7 +620,7 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
 
     // Prepare +（可选）绑定参数 + 阻塞卸载的 SQLExecute；返回受影响行数，
     // 失败抛 <see cref="DbException"/>。
-    private async int ExecuteCoreAsync(string sql, DbParams prms) {
+    private async int ExecuteCoreAsync(string sql, DbParams? prms) {
         if (!this.connected) {
             this.lastError = "not connected";
             this.Fail();
@@ -675,7 +675,7 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
 
     // Prepare + 执行 + 描述列名 + 逐行 SQLGetData 取值（NULL 按指示符识别）；
     // 失败抛 <see cref="DbException"/>。
-    private async DbResult QueryCoreAsync(string sql, DbParams prms) {
+    private async DbResult QueryCoreAsync(string sql, DbParams? prms) {
         if (!this.connected) {
             this.lastError = "not connected";
             this.Fail();

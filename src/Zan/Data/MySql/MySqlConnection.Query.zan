@@ -92,7 +92,7 @@ public partial class MySqlConnection : IDbConnection {
         for (; c < ncols; c = c + 1) {
             byte[] cd = this.tryReadPacketFromPipe(out fastSt);
             if (fastSt == 0) { cd = await this.readPacketPooled(); }
-            if (cd == null) {
+            if (cd.Length == 0 || this.lastLen < 0) {
                 this.lastError = "truncated column definition";
                 this.hadError = true;
                 this.connected = false;
@@ -118,7 +118,7 @@ public partial class MySqlConnection : IDbConnection {
         }
         byte[] colEof = this.tryReadPacketFromPipe(out fastSt);
         if (fastSt == 0) { colEof = await this.readPacketPooled(); }  // 结束列定义的 EOF
-        if (colEof == null) {
+        if (colEof.Length == 0 || this.lastLen < 0) {
             this.lastError = "truncated column EOF packet";
             this.hadError = true;
             this.connected = false;
@@ -136,7 +136,7 @@ public partial class MySqlConnection : IDbConnection {
         while (true) {
             byte[] row = this.tryReadPacketFromPipe(out fastSt);
             if (fastSt == 0) { row = await this.readPacketPooled(); }
-            if (row == null) {
+            if (row.Length == 0 || this.lastLen < 0) {
                 this.lastError = "unexpected EOF while reading result rows";
                 this.hadError = true;
                 this.connected = false;
@@ -407,7 +407,7 @@ public partial class MySqlConnection : IDbConnection {
         if (numCols > 0) { skip = skip + numCols + 1; }  // 列定义 + EOF
         for (int k = 0; k < skip; k = k + 1) {
             byte[] d = await this.readPacket();
-            if (d == null) { this.connected = false; return false; }
+            if (d.Length == 0 || this.lastLen < 0) { this.connected = false; return false; }
         }
         return true;
     }
@@ -416,7 +416,7 @@ public partial class MySqlConnection : IDbConnection {
     internal async int stmtExecute(int stmtId, DbParams prms) {
         int q = 0;
         byte[] pay = MySqlWire.BuildStmtExecutePayload(stmtId, prms, out q);
-        if (pay == null) {
+        if (pay.Length == 0 || q <= 0) {
             this.lastError = "prepared statement payload too large";
             this.hadError = true;
             return -1;
@@ -559,7 +559,7 @@ public partial class MySqlConnection : IDbConnection {
         for (; c < ncols; c = c + 1) {
             byte[] cd = this.tryReadPacketFromPipe(out fastSt);
             if (fastSt == 0) { cd = await this.readPacketPooled(); }
-            if (cd == null) {
+            if (cd.Length == 0 || this.lastLen < 0) {
                 this.lastError = "truncated column definition";
                 this.hadError = true;
                 this.connected = false;
@@ -587,7 +587,7 @@ public partial class MySqlConnection : IDbConnection {
         }
         byte[] colEof = this.tryReadPacketFromPipe(out fastSt);
         if (fastSt == 0) { colEof = await this.readPacketPooled(); }
-        if (colEof == null) {
+        if (colEof.Length == 0 || this.lastLen < 0) {
             this.lastError = "truncated column EOF packet";
             this.hadError = true;
             this.connected = false;
@@ -605,7 +605,7 @@ public partial class MySqlConnection : IDbConnection {
         while (true) {
             byte[] row = this.tryReadPacketFromPipe(out fastSt);
             if (fastSt == 0) { row = await this.readPacketPooled(); }
-            if (row == null) {
+            if (row.Length == 0 || this.lastLen < 0) {
                 this.lastError = "unexpected EOF while reading binary rows";
                 this.hadError = true;
                 this.connected = false;
@@ -789,11 +789,11 @@ public partial class MySqlConnection : IDbConnection {
     public void Close() {
         this.connected = false;
         this.DisposeReadPipe();
-        this.payBuf = null;
-        this.txBuf = null;
-        this.colTypesScratch = null;
-        this.colFlagsScratch = null;
-        TlsStream t = this.tls;
+        this.payBuf = MySqlWire.emptyBytes;
+        this.txBuf = MySqlWire.emptyBytes;
+        this.colTypesScratch = new List<int>();
+        this.colFlagsScratch = new List<int>();
+        TlsStream? t = this.tls;
         this.tls = null;
         nint s = this.sock;
         this.sock = -1;

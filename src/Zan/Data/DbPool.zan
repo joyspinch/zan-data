@@ -31,7 +31,7 @@ public class DbPool : IDisposable {
     }
 
     // 经 connector 打开一个新连接。
-    private async IDbConnection OpenOne() {
+    private async IDbConnection? OpenOne() {
         if (this.connector == null) { return null; }
         return await this.connector.ConnectAsync();
     }
@@ -44,9 +44,9 @@ public class DbPool : IDisposable {
     // worker 拖成永久假死（实测教训：协程死锁时 CPU 空转、端口照收、
     // 全站无响应）。
     // 连接池关闭后同样返回 null。
-    public IDbConnection TryAcquireFast() {
+    public IDbConnection? TryAcquireFast() {
         while (true) {
-            IDbConnection c = this.core.TakeIdle();
+            IDbConnection? c = this.core.TakeIdle();
             if (c == null) { return null; }
             try {
                 if (c.IsConnected()) { return c; }
@@ -59,8 +59,8 @@ public class DbPool : IDisposable {
         }
     }
 
-    public async IDbConnection AcquireAsync() {
-        IDbConnection fast = this.TryAcquireFast();
+    public async IDbConnection? AcquireAsync() {
+        IDbConnection? fast = this.TryAcquireFast();
         if (fast != null) { return fast; }
         PoolOpenAsync<IDbConnection> open = this.OpenOne;
         Predicate<IDbConnection> connected = DbPool.IsUsable;
@@ -72,14 +72,14 @@ public class DbPool : IDisposable {
     static bool IsUsable(IDbConnection c) { return c.IsConnected(); }
     static void CloseConnection(IDbConnection c) { c.Close(); }
 
-    static void ReportOpenFailure(IDbConnection c, Exception error) {
+    static void ReportOpenFailure(IDbConnection? c, Exception? error) {
         string why = error != null ? error.Message : "";
         Console.WriteLine("[dbpool] connect failed: "
             + (why.Length > 0 ? why : "refused, timeout, or auth rejected"));
     }
 
     // 先独占归还权，避免重复归还或跨池归还触发驱动检查、回滚或关闭。
-    public virtual void Release(IDbConnection c) {
+    public virtual void Release(IDbConnection? c) {
         if (c == null || !this.core.RemoveBorrowed(c)) { return; }
         this.ResetAndReturn(c);
     }
@@ -122,7 +122,7 @@ public class DbPool : IDisposable {
     }
 
     // 显式丢弃连接并释放槽位。
-    public void Drop(IDbConnection c) {
+    public void Drop(IDbConnection? c) {
         if (c == null) { return; }
         this.core.Drop(c);
     }
@@ -133,7 +133,7 @@ public class DbPool : IDisposable {
     // 打开连接是协程操作，所以应在启动时用
     // <see cref="WarmupAsync"/> 预热连接池，并把 null 视为
     // "容量已耗尽"。归还方式与借出的连接相同。
-    public IDbConnection TryAcquire() {
+    public IDbConnection? TryAcquire() {
         return this.TryAcquireFast();
     }
 
@@ -149,7 +149,7 @@ public class DbPool : IDisposable {
         int i = 0;
         try {
             while (i < want) {
-                IDbConnection c = await this.AcquireAsync();
+                IDbConnection? c = await this.AcquireAsync();
                 if (c == null) { break; }
                 opened.Add(c);
                 i = i + 1;

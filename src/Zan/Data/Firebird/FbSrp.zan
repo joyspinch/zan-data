@@ -33,7 +33,7 @@ public class FbSrp {
     // 以新的秘密指数开始握手。当
     // 操作系统随机源不可用时返回 null——可猜测的指数会
     // 把会话拱手让人，因此不做回退。
-    public static FbSrp Create() {
+    public static FbSrp? Create() {
         byte[]? r = RandomNumberGenerator.GetBytes(FbSrp.PRIVATE_BYTES);
         if (r == null || r.Length < FbSrp.PRIVATE_BYTES) { return null; }
         BigInt a = BigInt.FromBytesBE(r, FbSrp.PRIVATE_BYTES);
@@ -54,7 +54,7 @@ public class FbSrp {
     public void Release() {
         if (this.pub != null) {
             this.pub.Release();
-            this.pub = null;
+            this.pub = FbBytes.Empty();
         }
     }
 
@@ -143,7 +143,7 @@ public class FbSrp {
         return user.ToUpper();
     }
 
-    public static BigInt UserHash(string user, string password, FbBytes salt) {
+    public static BigInt UserHash(string user, string password, FbBytes? salt) {
         if (user == null) { user = ""; }
         if (password == null) { password = ""; }
         FbBuf inner = new FbBuf();
@@ -185,11 +185,11 @@ public class FbSrp {
     // 计算会话密钥及向服务器证明密码匹配的证明；
     // 服务器密钥退化（B mod N == 0）时返回 null，
     // SRP 规定这种情况应中止。
-    public FbSrpProof Prove(string user, string password, FbBytes salt,
-            FbBytes serverPub, bool sha256) {
-        if (serverPub == null || serverPub.Len() == 0 || this.pub == null) { return null; }
-        if (user == null) { user = ""; }
-        if (password == null) { password = ""; }
+    public FbSrpProof? Prove(string? user, string? password, FbBytes? salt,
+            FbBytes? serverPub, bool sha256) {
+        if (serverPub == null || serverPub.Len() == 0 || this.pub == null || this.pub.Len() == 0) { return null; }
+        string uName = user != null ? user : "";
+        string pw = password != null ? password : "";
         BigInt n = FbSrp.Prime();
         BigInt g = FbSrp.Generator();
         BigInt k = FbSrp.Multiplier();
@@ -203,7 +203,7 @@ public class FbSrp {
             bmin.Release();
             return null;
         }
-        BigInt x = FbSrp.UserHash(user, password, salt);
+        BigInt x = FbSrp.UserHash(uName, pw, salt);
         BigInt gx = BigInt.ModPow(g, x, n);
         BigInt kgx = BigInt.Mod(BigInt.Mul(k, gx), n);
         BigInt diff = BigInt.Mod(BigInt.Sub(BigInt.Add(bpub, n), kgx), n);
@@ -226,7 +226,7 @@ public class FbSrp {
         hn.Release();
         hg.Release();
 
-        FbBytes ub = FbBytes.Of(user);
+        FbBytes ub = FbBytes.Of(uName);
         FbBytes hu = FbSrp.Sha1Of(ub);
         ub.Release();
 
@@ -238,7 +238,7 @@ public class FbSrp {
         hu.Release();
         m.RawBlock(huMin);
         huMin.Release();
-        m.RawBlock(salt);
+        if (salt != null) { m.RawBlock(salt); }
         m.RawBlock(this.pub);
         m.RawBlock(bmin);
         m.RawBlock(key);

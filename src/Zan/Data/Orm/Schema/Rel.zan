@@ -84,7 +84,7 @@ public class Rel {
     // （猜错会静默返回另一个父的子集合）。
     //
     // 找不到对应导航时返回 null——调用方据此返回空集合，而不是崩。
-    public static Rel Derive(Meta child, string parentTable) {
+    public static Rel? Derive(Meta? child, string? parentTable) {
         if (child == null) { return null; }
         string want = parentTable == null ? "" : parentTable;
         if (want.Length > 0) {

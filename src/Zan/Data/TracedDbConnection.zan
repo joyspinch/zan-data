@@ -5,14 +5,14 @@ namespace Zan.Data;
 
 public class TracedDbConnection : IDbConnection, IPoolSessionReset {
     public IDbConnection inner;
-    private IDbStatementObserver observer;
+    private IDbStatementObserver? observer;
     private bool reportDbTrace = true;
 
     public TracedDbConnection(IDbConnection inner) {
         this.inner = inner;
     }
 
-    private TracedDbConnection(IDbConnection inner, IDbStatementObserver observer, bool reportDbTrace) {
+    private TracedDbConnection(IDbConnection inner, IDbStatementObserver? observer, bool reportDbTrace) {
         this.inner = inner;
         this.observer = observer;
         this.reportDbTrace = reportDbTrace;
@@ -20,36 +20,38 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
 
     public IDbConnection Inner() { return this.inner; }
 
-    public static IDbConnection Wrap(IDbConnection db) {
+    public static IDbConnection? Wrap(IDbConnection? db) {
         return TracedDbConnection.Wrap(db, null);
     }
 
-    public static IDbConnection Wrap(IDbConnection db, IDbStatementObserver observer) {
+    public static IDbConnection? Wrap(IDbConnection? db, IDbStatementObserver? observer) {
         if (db == null) { return null; }
+        IDbConnection target = db;
         bool reportDbTrace = DbTrace.Enabled();
-        if (db is TracedDbConnection) {
-            TracedDbConnection traced = (TracedDbConnection)db;
-            if (observer == null && traced.observer == null) { return db; }
+        if (target is TracedDbConnection) {
+            TracedDbConnection traced = (TracedDbConnection)target;
+            if (observer == null && traced.observer == null) { return target; }
             // Observers belong to one lease. Flatten the old wrapper to keep a single DbTrace report.
             reportDbTrace = reportDbTrace || traced.reportDbTrace;
-            db = TracedDbConnection.Unwrap(db);
+            target = TracedDbConnection.Unwrap(target);
         }
-        if (observer == null && !reportDbTrace) { return db; }
-        return new TracedDbConnection(db, observer, reportDbTrace);
+        if (observer == null && !reportDbTrace) { return target; }
+        return new TracedDbConnection(target, observer, reportDbTrace);
     }
 
     public static IDbConnection Unwrap(IDbConnection db) {
         IDbConnection cur = db;
-        while (cur != null && cur is TracedDbConnection) {
+        while (cur is TracedDbConnection) {
             cur = ((TracedDbConnection)cur).Inner();
         }
         return cur;
     }
 
     private void CompleteStatement(int stage, long startUs, bool completed, bool returnedError = false) {
-        if (stage < 0 || this.observer == null) { return; }
-        string failure = !completed ? "exception" : (returnedError ? "returned_error" : null);
-        this.observer.Complete(stage, startUs, Stopwatch.GetMicroseconds(), failure);
+        IDbStatementObserver? obs = this.observer;
+        if (stage < 0 || obs == null) { return; }
+        string? failure = !completed ? "exception" : (returnedError ? "returned_error" : null);
+        obs.Complete(stage, startUs, Stopwatch.GetMicroseconds(), failure);
     }
 
     private bool IsExecuteFailure(int rows, bool isAsync) {
@@ -59,46 +61,51 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
     }
 
     public DbResult Query(string sql) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_query", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_query", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        DbResult r = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        bool returnedNull = true;
         bool completed = false;
         try {
-            r = this.inner.Query(sql);
+            DbResult r = this.inner.Query(sql);
             completed = true;
+            returnedNull = (object)r == null;
+            return r;
         } finally {
-            this.CompleteStatement(stage, startUs, completed, r == null);
+            this.CompleteStatement(stage, startUs, completed, returnedNull);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return r;
     }
 
     public DbResult Query(string sql, DbParams prms) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_query", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_query", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        DbResult r = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        bool returnedNull = true;
         bool completed = false;
         try {
-            r = this.inner.Query(sql, prms);
+            DbResult r = this.inner.Query(sql, prms);
             completed = true;
+            returnedNull = (object)r == null;
+            return r;
         } finally {
-            this.CompleteStatement(stage, startUs, completed, r == null);
+            this.CompleteStatement(stage, startUs, completed, returnedNull);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return r;
     }
 
     public int Execute(string sql) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_execute", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_execute", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         int n = 0;
         bool completed = false;
         try {
@@ -113,10 +120,11 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
     }
 
     public int Execute(string sql, DbParams prms) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_execute", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_execute", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         int n = 0;
         bool completed = false;
         try {
@@ -131,82 +139,87 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
     }
 
     public string ExecuteScalar(string sql) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_scalar", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_scalar", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        string s = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         bool completed = false;
         try {
-            s = this.inner.ExecuteScalar(sql);
+            string s = this.inner.ExecuteScalar(sql);
             completed = true;
+            return s;
         } finally {
             this.CompleteStatement(stage, startUs, completed);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return s;
     }
 
     public string ExecuteScalar(string sql, DbParams prms) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_scalar", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_scalar", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        string s = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         bool completed = false;
         try {
-            s = this.inner.ExecuteScalar(sql, prms);
+            string s = this.inner.ExecuteScalar(sql, prms);
             completed = true;
+            return s;
         } finally {
             this.CompleteStatement(stage, startUs, completed);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return s;
     }
 
     public async DbResult QueryAsync(string sql) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_query", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_query", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        DbResult r = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        bool returnedNull = true;
         bool completed = false;
         try {
-            r = await this.inner.QueryAsync(sql);
+            DbResult r = await this.inner.QueryAsync(sql);
             completed = true;
+            returnedNull = (object)r == null;
+            return r;
         } finally {
-            this.CompleteStatement(stage, startUs, completed, r == null);
+            this.CompleteStatement(stage, startUs, completed, returnedNull);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return r;
     }
 
     public async DbResult QueryAsync(string sql, DbParams prms) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_query", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_query", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        DbResult r = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        bool returnedNull = true;
         bool completed = false;
         try {
-            r = await this.inner.QueryAsync(sql, prms);
+            DbResult r = await this.inner.QueryAsync(sql, prms);
             completed = true;
+            returnedNull = (object)r == null;
+            return r;
         } finally {
-            this.CompleteStatement(stage, startUs, completed, r == null);
+            this.CompleteStatement(stage, startUs, completed, returnedNull);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return r;
     }
 
     public async int ExecuteAsync(string sql) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_execute", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_execute", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         int n = 0;
         bool completed = false;
         try {
@@ -221,10 +234,11 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
     }
 
     public async int ExecuteAsync(string sql, DbParams prms) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_execute", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_execute", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         int n = 0;
         bool completed = false;
         try {
@@ -239,39 +253,39 @@ public class TracedDbConnection : IDbConnection, IPoolSessionReset {
     }
 
     public async string ExecuteScalarAsync(string sql) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_scalar", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_scalar", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        string s = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         bool completed = false;
         try {
-            s = await this.inner.ExecuteScalarAsync(sql);
+            string s = await this.inner.ExecuteScalarAsync(sql);
             completed = true;
+            return s;
         } finally {
             this.CompleteStatement(stage, startUs, completed);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return s;
     }
 
     public async string ExecuteScalarAsync(string sql, DbParams prms) {
-        long startUs = this.observer != null ? Stopwatch.GetMicroseconds() : 0;
-        int stage = this.observer != null ? this.observer.Begin("sql_scalar", startUs) : -1;
+        IDbStatementObserver? obs = this.observer;
+        long startUs = obs != null ? Stopwatch.GetMicroseconds() : 0;
+        int stage = obs != null ? obs.Begin("sql_scalar", startUs) : -1;
         long t = this.reportDbTrace ? DbTrace.NowUs() : 0L;
-        Activity span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
-        string s = null;
+        Activity? span = this.reportDbTrace ? DbTrace.BeginSpan(sql) : null;
         bool completed = false;
         try {
-            s = await this.inner.ExecuteScalarAsync(sql, prms);
+            string s = await this.inner.ExecuteScalarAsync(sql, prms);
             completed = true;
+            return s;
         } finally {
             this.CompleteStatement(stage, startUs, completed);
             if (!completed && span != null) { span.SetTag("db.error", "true"); }
             if (this.reportDbTrace) { DbTrace.Report(sql, t, span); }
         }
-        return s;
     }
 
     public int GetProvider() { return this.inner.GetProvider(); }

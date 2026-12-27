@@ -6,17 +6,19 @@ namespace Zan.Data.Orm;
 public partial class UpdateQuery<T> {
     public Update inner;
     public Meta meta;
-    private List<Func<T, bool>> predicates;
+    private List<Func<T, bool>>? predicates;
 
     public UpdateQuery(IDbExecutor db) {
         this.meta = Meta.For<T>();
         this.inner = Update.Create(db, this.meta);
+        this.predicates = null;
     }
 
     public UpdateQuery(IDbExecutor db, Meta meta) {
         if (meta == null) { throw new ArgumentNullException("meta"); }
         this.meta = meta;
         this.inner = Update.Create(db, this.meta);
+        this.predicates = null;
     }
 
     public string ResolveColName(string fieldName) {
@@ -197,10 +199,14 @@ public partial class UpdateQuery<T> {
     }
 
     // 黑盒谓词留到终端读取候选行，异步终端不能在构造阶段调用同步 Query。
-    public UpdateQuery<T> Where(Func<T, bool> expr) {
+    public UpdateQuery<T> Where(Func<T, bool>? expr) {
         if (expr != null) {
-            if (this.predicates == null) { this.predicates = new List<Func<T, bool>>(); }
-            this.predicates.Add(expr);
+            List<Func<T, bool>>? preds = this.predicates;
+            if (preds == null) {
+                preds = new List<Func<T, bool>>();
+                this.predicates = preds;
+            }
+            preds.Add(expr);
         }
         return this;
     }
@@ -321,19 +327,19 @@ public partial class UpdateQuery<T> {
     }
 
     public UpdateQuery<T> WherePk(int id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         if (pk != null) { this.inner.WhereEq(pk.Col, id); }
         return this;
     }
 
     public UpdateQuery<T> WherePk(long id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         if (pk != null) { this.inner.WhereEq(pk.Col, id); }
         return this;
     }
 
     public UpdateQuery<T> WherePk(string id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         if (pk != null) { this.inner.WhereEq(pk.Col, id); }
         return this;
     }
@@ -394,15 +400,17 @@ public partial class UpdateQuery<T> {
     }
 
     public int ExecuteAffrows() {
-        if (this.predicates == null || this.predicates.Count == 0) {
+        List<Func<T, bool>>? preds = this.predicates;
+        if (preds == null || preds.Count == 0) {
             return this.inner.ExecuteAffrows();
         }
         Update run = this.inner.Snapshot();
-        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
-            run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);
+        IDbExecutor? exec = run.db;
+        if (exec == null) { throw new InvalidOperationException("Update executor is null"); }
+        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, exec,
+            run.tbl, run.CandidateWhere(), run.CandidateParams(), preds);
         if (filter.HasPredicates()) {
-            if (run.db == null) { throw new InvalidOperationException("Update executor is null"); }
-            filter.Build(run.db.Query(filter.Sql(), filter.CandidateParams()));
+            filter.Build(exec.Query(filter.Sql(), filter.CandidateParams()));
             run.PredicateCondition(filter.Condition());
             filter.BindUpdate(run);
         }
@@ -410,15 +418,17 @@ public partial class UpdateQuery<T> {
     }
 
     public async int ExecuteAffrowsAsync() {
-        if (this.predicates == null || this.predicates.Count == 0) {
+        List<Func<T, bool>>? preds = this.predicates;
+        if (preds == null || preds.Count == 0) {
             return await this.inner.ExecuteAffrowsAsync();
         }
         Update run = this.inner.Snapshot();
-        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
-            run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);
+        IDbExecutor? exec = run.db;
+        if (exec == null) { throw new InvalidOperationException("Update executor is null"); }
+        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, exec,
+            run.tbl, run.CandidateWhere(), run.CandidateParams(), preds);
         if (filter.HasPredicates()) {
-            if (run.db == null) { throw new InvalidOperationException("Update executor is null"); }
-            DbResult rows = await run.db.QueryAsync(filter.Sql(), filter.CandidateParams());
+            DbResult rows = await exec.QueryAsync(filter.Sql(), filter.CandidateParams());
             filter.Build(rows);
             run.PredicateCondition(filter.Condition());
             filter.BindUpdate(run);

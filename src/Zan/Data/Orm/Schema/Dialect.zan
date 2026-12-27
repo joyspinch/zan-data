@@ -8,27 +8,33 @@ namespace Zan.Data.Orm;
 // SQL 方言与目录探测（Layer 0 SPI）：标识符转义、分页、upsert、表/列/索引存在性与自增值。
 // 内置方言走零分配快路径；未注册自定义方言时 customDialects 为 null（单次空判断零开销）。
 public class Dialect {
-    private static Dict<int, IDbDialect> customDialects;
+    private static Dict<int, IDbDialect>? customDialects;
 
     public static void Register(int provider, IDbDialect dialect) {
         if (dialect == null) { throw new ArgumentNullException("dialect"); }
-        if (Dialect.customDialects == null) { Dialect.customDialects = new Dict<int, IDbDialect>(); }
-        Dialect.customDialects[provider] = dialect;
+        Dict<int, IDbDialect>? map = Dialect.customDialects;
+        if (map == null) {
+            map = new Dict<int, IDbDialect>();
+            Dialect.customDialects = map;
+        }
+        map[provider] = dialect;
     }
 
     public static void Unregister(int provider) {
-        if (Dialect.customDialects != null) { Dialect.customDialects.Remove(provider); }
+        Dict<int, IDbDialect>? map = Dialect.customDialects;
+        if (map != null) { map.Remove(provider); }
     }
 
-    public static IDbDialect Resolve(int provider) {
-        if (Dialect.customDialects == null) { return null; }
-        IDbDialect d = null;
-        if (Dialect.customDialects.TryGetValue(provider, out d)) { return d; }
+    public static IDbDialect? Resolve(int provider) {
+        Dict<int, IDbDialect>? map = Dialect.customDialects;
+        if (map == null) { return null; }
+        IDbDialect d;
+        if (map.TryGetValue(provider, out d)) { return d; }
         return null;
     }
 
     public static byte OpenQuoteByte(int p) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) { return custom.OpenQuoteByte(); }
         if (p == DbProvider.MySQL || p == DbProvider.MariaDB) { return 96; }
         if (p == DbProvider.SqlServer) { return 91; }
@@ -36,7 +42,7 @@ public class Dialect {
     }
 
     public static byte CloseQuoteByte(int p) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) { return custom.CloseQuoteByte(); }
         if (p == DbProvider.MySQL || p == DbProvider.MariaDB) { return 96; }
         if (p == DbProvider.SqlServer) { return 93; }
@@ -44,20 +50,20 @@ public class Dialect {
     }
 
     public static bool UsesStringBoolLiteral(int p) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) { return custom.UsesStringBoolLiteral(); }
         return p == DbProvider.PostgreSQL || p == DbProvider.OpenGauss || p == DbProvider.Kingbase;
     }
 
     public static bool SupportsForUpdate(int p) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) { return custom.SupportsForUpdate(); }
         return p == DbProvider.MySQL || p == DbProvider.MariaDB || p == DbProvider.PostgreSQL
             || p == DbProvider.Kingbase || p == DbProvider.OpenGauss || p == DbProvider.Oracle;
     }
 
     public static bool SupportsLimitAny(int p) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) { return custom.SupportsLimitAny(); }
         return p == DbProvider.SQLite || p == DbProvider.MySQL || p == DbProvider.MariaDB
             || p == DbProvider.PostgreSQL || p == DbProvider.Kingbase || p == DbProvider.OpenGauss
@@ -65,8 +71,8 @@ public class Dialect {
             || p == DbProvider.ClickHouse;
     }
 
-    public static string FormatCustomLimitOffset(int p, int limit, int offset, bool ordered, bool distinct) {
-        IDbDialect custom = Dialect.Resolve(p);
+    public static string? FormatCustomLimitOffset(int p, int limit, int offset, bool ordered, bool distinct) {
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom == null) { return null; }
         return custom.FormatLimitOffset(limit, offset, ordered, distinct);
     }
@@ -256,7 +262,7 @@ public class Dialect {
         if (f == null || f.Length < 2) { return f == null ? "" : f; }
         int n = f.Length;
         if (Dialect.FindByte(f, 0, n, 46) < 0) { return f; }
-        StringBuilder sb = null;
+        StringBuilder? sb = null;
         bool inStr = false;
         int segStart = 0;
         int i = 0;
@@ -331,7 +337,7 @@ public class Dialect {
         if (keys == null || keys.Count == 0) {
             throw new ArgumentException("OnConflict requires at least one key column");
         }
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) {
             string ch = custom.ConflictHead(keys, nop);
             if (ch != null && ch.Length > 0) { return ch; }
@@ -368,7 +374,7 @@ public class Dialect {
     // 冲突时一列的新值：直接覆盖（0）、累加（1）、
     // 取大（2）、取小（3）。
     public static string Excl(int p, string c, int md) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) {
             string ce = custom.Excl(c, md);
             if (ce != null && ce.Length > 0) { return ce; }
@@ -398,7 +404,7 @@ public class Dialect {
     public static string LastIdSql(IDbExecutor db) {
         if (db == null) { throw new ArgumentNullException("db"); }
         int p = db.GetProvider();
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) {
             string ls = custom.LastIdSql();
             if (ls != null && ls.Length > 0) { return ls; }
@@ -466,7 +472,7 @@ public class Dialect {
     public static string HasTableSql(IDbExecutor db) {
         if (db == null) { throw new ArgumentNullException("db"); }
         int p = db.GetProvider();
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) {
             string ht = custom.HasTableSql();
             if (ht != null && ht.Length > 0) { return ht; }
@@ -514,7 +520,7 @@ public class Dialect {
 
     // information_schema 列名查询（限自身库/schema）。
     public static string ColsSql(int p) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) {
             string cs = custom.ColsSql();
             if (cs != null && cs.Length > 0) { return cs; }
@@ -544,7 +550,7 @@ public class Dialect {
         DbResult r;
         int nameCol = 0;
         bool padded = false;
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null && custom.ColsSql() != null && custom.ColsSql().Length > 0) {
             r = db.Query(custom.ColsSql(), new DbParams().Add(t));
         } else if (p == DbProvider.SQLite) {
@@ -576,7 +582,7 @@ public class Dialect {
         DbResult r;
         int nameCol = 0;
         bool padded = false;
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null && custom.ColsSql() != null && custom.ColsSql().Length > 0) {
             string ccs = custom.ColsSql();
             r = await db.QueryAsync(ccs, new DbParams().Add(t));
@@ -605,7 +611,7 @@ public class Dialect {
 
     // 二级索引存在性探测 SQL（按方言给出，MySQL/SQL Server 连同表名比对）。
     public static string HasIndexSql(int p) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) {
             string hi = custom.HasIndexSql();
             if (hi != null && hi.Length > 0) { return hi; }
@@ -717,7 +723,7 @@ public class Dialect {
     // 3 string、4 64 位整数。string 的 len=-1 表示大文本（Column.DbType="text"），
     // 其余非正长度仍使用默认 255，正长度保留原映射。
     public static string Ty(int p, int kind, bool pk, bool ident, int len) {
-        IDbDialect custom = Dialect.Resolve(p);
+        IDbDialect? custom = Dialect.Resolve(p);
         if (custom != null) {
             string ct = custom.ColumnDdlType(kind, pk, ident, len);
             if (ct != null && ct.Length > 0) { return ct; }

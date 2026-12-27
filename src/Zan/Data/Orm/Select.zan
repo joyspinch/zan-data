@@ -12,6 +12,9 @@ public partial class Select {
     private bool hasExplicitSoftDelete;
     public IDbExecutor db;
     public Meta meta;
+    private static byte[] emptyBytes = new byte[0];
+    private static List<bool> emptyBoolList = new List<bool>();
+
     public string tbl;
     private byte[] wBuf;
     private int wLen;
@@ -36,24 +39,25 @@ public partial class Select {
         this.db = db;
         this.meta = meta;
         this.tbl = meta.Table;
-        this.wBuf = null;
+        this.wBuf = Select.emptyBytes;
         this.wLen = 0;
         this.ps = new DbParams();
-        this.obBuf = null;
+        this.obBuf = Select.emptyBytes;
         this.obLen = 0;
-        this.gbBuf = null;
+        this.gbBuf = Select.emptyBytes;
         this.gbLen = 0;
-        this.hBuf = null;
+        this.hBuf = Select.emptyBytes;
         this.hLen = 0;
         this.distinct = false;
         this.limN = -1;
         this.offN = -1;
         this.on = true;
         if (meta.Navs.Count > 0) {
-            this.navOn = new List<bool>();
-            for (int i = 0; i < meta.Navs.Count; i = i + 1) { this.navOn.Add(false); }
+            List<bool> flags = new List<bool>();
+            for (int i = 0; i < meta.Navs.Count; i = i + 1) { flags.Add(false); }
+            this.navOn = flags;
         } else {
-            this.navOn = null;
+            this.navOn = Select.emptyBoolList;
         }
         this.forUpdate = false;
         this.includeDeleted = false;
@@ -114,7 +118,7 @@ public partial class Select {
     }
 
     private static byte[] CloneBuf(byte[] src, int len) {
-        if (len <= 0 || src == null) { return null; }
+        if (len <= 0 || src == null) { return Select.emptyBytes; }
         byte[] copy = new byte[len];
         Buffer.BlockCopy(src, 0, copy, 0, len);
         return copy;
@@ -139,10 +143,8 @@ public partial class Select {
         copy.forUpdate = this.forUpdate;
         copy.includeDeleted = this.includeDeleted;
         copy.hasExplicitSoftDelete = this.hasExplicitSoftDelete;
-        if (this.navOn != null) {
-            for (int i = 0; i < this.navOn.Count; i = i + 1) {
-                copy.navOn[i] = this.navOn[i];
-            }
+        for (int i = 0; i < this.navOn.Count; i = i + 1) {
+            copy.navOn[i] = this.navOn[i];
         }
         for (int i = 0; i < this.ps.Count(); i = i + 1) {
             copy.ps.push(this.ps.KindAt(i), this.ps.TextAt(i), this.ps.IntAt(i), this.ps.DoubleAt(i));
@@ -157,7 +159,7 @@ public partial class Select {
         return this.gbLen == 0 ? "" : Buffer.GetString(this.gbBuf, 0, this.gbLen);
     }
 
-    public bool NavOn(int i) { return this.navOn != null && i >= 0 && i < this.navOn.Count && this.navOn[i]; }
+    public bool NavOn(int i) { return i >= 0 && i < this.navOn.Count && this.navOn[i]; }
 
     public void GroupBy(string col) {
         col = this.RequireCol(col);
@@ -221,14 +223,16 @@ public partial class Select {
     }
 
     private void TrackColMention(string col) {
-        if (this.meta != null && this.meta.SoftDeleteCol != null && col == this.meta.SoftDeleteCol.Col) {
+        Col? sdc = this.meta != null ? this.meta.SoftDeleteCol : null;
+        if (sdc != null && col == sdc.Col) {
             this.hasExplicitSoftDelete = true;
         }
     }
 
     public void W(string f) {
         if (!this.on || f == null || f.Length == 0) { return; }
-        if (this.meta != null && this.meta.SoftDeleteCol != null && f.IndexOf(this.meta.SoftDeleteCol.Col) >= 0) {
+        Col? sdc = this.meta != null ? this.meta.SoftDeleteCol : null;
+        if (sdc != null && f.IndexOf(sdc.Col) >= 0) {
             this.hasExplicitSoftDelete = true;
         }
         int fl = f.Length;
@@ -265,7 +269,7 @@ public partial class Select {
         ExprSql.BindTree(this.meta, n);
     }
 
-    public Col ColByField(string f) {
+    public Col? ColByField(string f) {
         for (int i = 0; i < this.meta.Cols.Count; i = i + 1) {
             Col c = this.meta.Cols[i];
             if (c.Field == f) { return c; }
@@ -478,19 +482,19 @@ public partial class Select {
     }
 
     public void WherePk(int id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         string col = pk != null ? pk.Col : "id";
         this.WhereEq(col, id);
     }
 
     public void WherePk(long id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         string col = pk != null ? pk.Col : "id";
         this.WhereEq(col, id);
     }
 
     public void WherePk(string id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         string col = pk != null ? pk.Col : "id";
         this.WhereEq(col, id);
     }
@@ -677,7 +681,7 @@ public partial class Select {
         int pv = this.db != null ? this.db.GetProvider() : DbProvider.SQLite;
         byte oq = Dialect.OpenQuoteByte(pv);
         byte cq = Dialect.CloseQuoteByte(pv);
-        string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, pv == DbProvider.SqlServer);
+        string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, pv == DbProvider.SqlServer) ?? "";
         int savedWLen = this.wLen;
         int savedParams = this.ps.Count();
         int n = 0;
@@ -882,16 +886,14 @@ public partial class Select {
     }
 
     public void Include(int i) {
-        if (this.navOn != null && i >= 0 && i < this.navOn.Count) { this.navOn[i] = true; }
+        if (i >= 0 && i < this.navOn.Count) { this.navOn[i] = true; }
     }
 
     public int NavAt(int i) {
         int at = this.meta.Cols.Count;
-        if (this.navOn != null) {
-            int lim = i < this.navOn.Count ? i : this.navOn.Count;
-            for (int k = 0; k < lim; k = k + 1) {
-                if (this.navOn[k]) { at = at + this.meta.Navs[k].Cols.Count; }
-            }
+        int lim = i < this.navOn.Count ? i : this.navOn.Count;
+        for (int k = 0; k < lim; k = k + 1) {
+            if (this.navOn[k]) { at = at + this.meta.Navs[k].Cols.Count; }
         }
         return at;
     }
@@ -940,16 +942,18 @@ public partial class Select {
 
         int tblLen = this.tbl.Length;
         int customLen = customSel != null ? customSel.Length : 0;
-        bool autoSoftDel = this.NeedSoftDeleteFilter();
-        int softDelLen = autoSoftDel ? (this.meta.SoftDeleteCol.Col.Length + 16) : 0;
+        Col? softDelCol = this.NeedSoftDeleteFilter() ? this.meta.SoftDeleteCol : null;
+        bool autoSoftDel = softDelCol != null;
+        int softDelLen = softDelCol != null ? (softDelCol.Col.Length + 16) : 0;
         int totalCap = 256 + selList.Length + customLen + tblLen + navSelTotal + navJoinTotal
             + this.wLen + softDelLen + this.gbLen + this.hLen + (includeOrder ? this.obLen : 0);
 
         byte[] buf = new byte[totalCap];
         int p = 0;
 
-        if (mode == 5 && this.gbLen == 0 && !this.distinct && this.meta.SinglePkCol != null) {
-            string pkc = this.meta.SinglePkCol.Col;
+        Col? singlePk = this.meta.SinglePkCol;
+        if (mode == 5 && this.gbLen == 0 && !this.distinct && singlePk != null) {
+            string pkc = singlePk.Col;
             Buffer.CopyString("SELECT COUNT(t.", 0, buf, 0, 15);
             p = 15;
             buf[p] = oq; p = p + 1;
@@ -1052,8 +1056,8 @@ public partial class Select {
                     p = p + 5;
                 }
             }
-            if (autoSoftDel) {
-                string sdc = this.meta.SoftDeleteCol.Col;
+            if (softDelCol != null) {
+                string sdc = softDelCol.Col;
                 buf[p] = 116; buf[p + 1] = 46; buf[p + 2] = oq; p = p + 3;
                 Buffer.CopyString(sdc, 0, buf, p, sdc.Length); p = p + sdc.Length;
                 buf[p] = cq;
@@ -1106,11 +1110,10 @@ public partial class Select {
 
     internal bool CanTwoPhaseAutoPage() {
         if (this.gbLen > 0 || this.hLen > 0 || this.distinct || this.forUpdate) { return false; }
-        if (this.meta == null || this.meta.SinglePkCol == null || this.meta.SinglePkCol.Kind != 0) { return false; }
-        if (this.navOn != null) {
-            for (int i = 0; i < this.navOn.Count; i = i + 1) {
-                if (this.navOn[i]) { return false; }
-            }
+        Col? spk = this.meta != null ? this.meta.SinglePkCol : null;
+        if (spk == null || spk.Kind != 0) { return false; }
+        for (int i = 0; i < this.navOn.Count; i = i + 1) {
+            if (this.navOn[i]) { return false; }
         }
         return true;
     }

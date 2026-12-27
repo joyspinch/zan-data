@@ -9,13 +9,13 @@ public partial class SelectQuery<T> {
     public IDbExecutor db;
     public Select inner;
     public Meta meta;
-    public Func<T, bool> predicate;
-    public List<Func<T, bool>> predicates;
-    public List<string> includeFields;
-    public Func<T, bool> havingPredicate;
+    public Func<T, bool>? predicate;
+    public List<Func<T, bool>>? predicates;
+    public List<string>? includeFields;
+    public Func<T, bool>? havingPredicate;
     public TypeInfo navTypeInfo;
-    public Func<T, string> groupByStringFn;
-    public Func<T, long> orderByLongFn;
+    public Func<T, string>? groupByStringFn;
+    public Func<T, long>? orderByLongFn;
     public bool orderByDesc;
     private bool groupByField;
     private bool orderByField;
@@ -37,24 +37,29 @@ public partial class SelectQuery<T> {
     }
 
     internal bool HasIncludes() {
-        return this.includeFields != null && this.includeFields.Count > 0;
+        List<string>? incs = this.includeFields;
+        return incs != null && incs.Count > 0;
     }
 
     SelectQuery<T> Snapshot() {
         SelectQuery<T> copy = new SelectQuery<T>(this.db, this.meta);
         copy.inner = this.inner.Snapshot();
         copy.predicate = this.predicate;
-        if (this.predicates != null && this.predicates.Count > 0) {
-            copy.predicates = new List<Func<T, bool>>(this.predicates.Count);
-            for (int i = 0; i < this.predicates.Count; i = i + 1) {
-                copy.predicates.Add(this.predicates[i]);
+        List<Func<T, bool>>? preds = this.predicates;
+        if (preds != null && preds.Count > 0) {
+            List<Func<T, bool>> cp = new List<Func<T, bool>>(preds.Count);
+            for (int i = 0; i < preds.Count; i = i + 1) {
+                cp.Add(preds[i]);
             }
+            copy.predicates = cp;
         }
-        if (this.includeFields != null && this.includeFields.Count > 0) {
-            copy.includeFields = new List<string>(this.includeFields.Count);
-            for (int i = 0; i < this.includeFields.Count; i = i + 1) {
-                copy.includeFields.Add(this.includeFields[i]);
+        List<string>? incs = this.includeFields;
+        if (incs != null && incs.Count > 0) {
+            List<string> ci = new List<string>(incs.Count);
+            for (int i = 0; i < incs.Count; i = i + 1) {
+                ci.Add(incs[i]);
             }
+            copy.includeFields = ci;
         }
         copy.havingPredicate = this.havingPredicate;
         copy.navTypeInfo = this.navTypeInfo;
@@ -86,7 +91,7 @@ public partial class SelectQuery<T> {
     public string ResolveColName(string fieldName) {
         if (fieldName == null || fieldName.Length == 0) { return ""; }
         if (this.meta != null) {
-            Col c = this.meta.Find(fieldName);
+            Col? c = this.meta.Find(fieldName);
             if (c != null) { return c.Col; }
             for (int i = 0; i < this.meta.Cols.Count; i = i + 1) {
                 if (this.meta.Cols[i].Field == fieldName) { return this.meta.Cols[i].Col; }
@@ -95,12 +100,14 @@ public partial class SelectQuery<T> {
         return fieldName;
     }
 
-    public SelectQuery<T> Where(Func<T, bool> predicate) {
+    public SelectQuery<T> Where(Func<T, bool>? predicate) {
         if (predicate != null) {
-            if (this.predicates == null) {
-                this.predicates = new List<Func<T, bool>>();
+            List<Func<T, bool>>? preds = this.predicates;
+            if (preds == null) {
+                preds = new List<Func<T, bool>>();
+                this.predicates = preds;
             }
-            this.predicates.Add(predicate);
+            preds.Add(predicate);
         }
         this.predicate = predicate;
         return this;
@@ -353,7 +360,7 @@ public partial class SelectQuery<T> {
     public string ExtractColFromExpr(ExprNode expr) {
         if (expr == null) { return ""; }
         if (expr.Kind == 0) {
-            Col c = this.meta.Find(expr.Name);
+            Col? c = this.meta.Find(expr.Name);
             if (c != null) { return c.Col; }
             for (int i = 0; i < this.meta.Cols.Count; i = i + 1) {
                 if (this.meta.Cols[i].Field == expr.Name) { return this.meta.Cols[i].Col; }
@@ -581,9 +588,10 @@ public partial class SelectQuery<T> {
 
     // 编译器将直接字段选择器降为此调用。同一父表可能对应多个不同的外键。
     public SelectQuery<T> IncludeField(string name) {
-        if (this.includeFields != null) {
-            for (int i = 0; i < this.includeFields.Count; i++) {
-                if (this.includeFields[i] == name) { return this; }
+        List<string>? existingIncs = this.includeFields;
+        if (existingIncs != null) {
+            for (int i = 0; i < existingIncs.Count; i++) {
+                if (existingIncs[i] == name) { return this; }
             }
         }
         for (int i = 0; i < this.meta.Navs.Count; i++) {
@@ -597,26 +605,33 @@ public partial class SelectQuery<T> {
                 throw new ArgumentException("Include requires a mapped integer key: " + name + "Id or " + name + "id");
             }
             this.navTypeInfo = target;
-            if (this.includeFields == null) { this.includeFields = new List<string>(); }
-            this.includeFields.Add(name);
+            List<string>? incs = this.includeFields;
+            if (incs == null) {
+                incs = new List<string>();
+                this.includeFields = incs;
+            }
+            incs.Add(name);
             return this;
         }
         throw new ArgumentException("Include requires a mapped navigation field: " + name);
     }
 
     public bool HasPredicates() {
-        return this.predicate != null || (this.predicates != null && this.predicates.Count > 0);
+        List<Func<T, bool>>? preds = this.predicates;
+        return this.predicate != null || (preds != null && preds.Count > 0);
     }
 
     public bool MatchPredicates(T item) {
-        if (this.predicates != null && this.predicates.Count > 0) {
-            for (int i = 0; i < this.predicates.Count; i = i + 1) {
-                if (!this.predicates[i](item)) { return false; }
+        List<Func<T, bool>>? preds = this.predicates;
+        if (preds != null && preds.Count > 0) {
+            for (int i = 0; i < preds.Count; i = i + 1) {
+                if (!preds[i](item)) { return false; }
             }
             return true;
         }
-        if (this.predicate != null) {
-            return this.predicate(item);
+        Func<T, bool>? pred = this.predicate;
+        if (pred != null) {
+            return pred(item);
         }
         return true;
     }
@@ -672,7 +687,7 @@ public partial class SelectQuery<T> {
     }
 
     int CountMatches(QueryWindow<T> window) {
-        QueryGroups<T> groups = window.Groups;
+        QueryGroups<T>? groups = window.Groups;
         if (groups == null || groups.KeysOnly) { return window.Total; }
         int count = 0;
         for (int i = 0; i < groups.Buckets.Count; i = i + 1) {

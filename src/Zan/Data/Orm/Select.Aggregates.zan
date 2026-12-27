@@ -62,7 +62,7 @@ public partial class Select {
 
     private int WriteLimitOffset(byte[] buf, int p, int pv, int limit, bool ordered) {
         if (limit >= 0 || this.offN >= 0) {
-            string customLo = Dialect.FormatCustomLimitOffset(pv, limit, this.offN, ordered, this.distinct);
+            string? customLo = Dialect.FormatCustomLimitOffset(pv, limit, this.offN, ordered, this.distinct);
             if (customLo != null) {
                 int cl = customLo.Length;
                 if (cl > 0) {
@@ -132,12 +132,12 @@ public partial class Select {
     }
 
     public string BuildSelect() {
-        return this.BuildQueryCore(0, null, true, true, true);
+        return this.BuildQueryCore(0, "", true, true, true);
     }
 
     public DbResult Rows() { return this.RequireDb().Query(this.BuildSelect(), this.ps); }
 
-    internal IDataReader OpenReader() {
+    internal IDataReader? OpenReader() {
         if (this.db != null && this.db is IReaderExecutor) {
             IReaderExecutor rex = (IReaderExecutor)this.db;
             return rex.OpenReader(this.BuildSelect(), this.ps);
@@ -196,12 +196,12 @@ public partial class Select {
     public void One() { this.limN = 1; }
 
     public string BuildCount() {
-        return this.BuildQueryCore(3, null, false, false, false);
+        return this.BuildQueryCore(3, "", false, false, false);
     }
 
     // 单主键表优先生成 SELECT COUNT(t."pk") 走主键/覆盖索引，避免 COUNT(*) 宽行扫描。
     public string BuildCountPk() {
-        return this.BuildQueryCore(5, null, false, false, false);
+        return this.BuildQueryCore(5, "", false, false, false);
     }
 
     public int CountPk() {

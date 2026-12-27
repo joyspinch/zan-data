@@ -100,7 +100,7 @@ public partial class RedisClient {
 
     public async T LPopObjectAsync<T>(string key) {
         string raw = await this.LPopAsync(key);
-        if (raw == null || raw == "") { return (T)(object)null; }
+        if (raw == null || raw == "") { return default(T); }
         return this.DeserializeObject<T>(raw);
     }
 
@@ -108,7 +108,7 @@ public partial class RedisClient {
 
     public async byte[] LPopBytesAsync(string key) {
         RedisReply r = await this.CommandAsync2("LPOP", key);
-        if (r.IsNil() || r.IsError()) { return null; }
+        if (r.IsNil() || r.IsError()) { return RedisClient.emptyBytes; }
         return r.AsBytes();
     }
 
@@ -119,7 +119,7 @@ public partial class RedisClient {
 
     public async T RPopObjectAsync<T>(string key) {
         string raw = await this.RPopAsync(key);
-        if (raw == null || raw == "") { return (T)(object)null; }
+        if (raw == null || raw == "") { return default(T); }
         return this.DeserializeObject<T>(raw);
     }
 
@@ -127,7 +127,7 @@ public partial class RedisClient {
 
     public async byte[] RPopBytesAsync(string key) {
         RedisReply r = await this.CommandAsync2("RPOP", key);
-        if (r.IsNil() || r.IsError()) { return null; }
+        if (r.IsNil() || r.IsError()) { return RedisClient.emptyBytes; }
         return r.AsBytes();
     }
 
@@ -152,7 +152,7 @@ public partial class RedisClient {
         List<T> res = new List<T>(rawList.Count);
         for (int i = 0; i < rawList.Count; i = i + 1) {
             string raw = rawList[i];
-            res.Add((raw == null || raw == "") ? (T)(object)null : this.DeserializeObject<T>(raw));
+            res.Add((raw == null || raw == "") ? default(T) : this.DeserializeObject<T>(raw));
         }
         return res;
     }
@@ -548,7 +548,8 @@ public partial class RedisClient {
     public string GetLastError() { return this.lastError; }
 
     public bool IsConnected() {
-        if (this.pool != null) { return !this.pool.IsClosed(); }
+        RedisPool? p = this.pool;
+        if (p != null) { return !p.IsClosed(); }
         return this.connected;
     }
 }

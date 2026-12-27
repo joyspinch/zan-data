@@ -31,17 +31,17 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     bool hadError;
     Dictionary<string, int> stmtBySql;
     Queue<string> stmtOrder;
-    TlsStream tls;
+    TlsStream? tls;
     public bool tlsVerify = true;
     object syncLock;
     bool busy;
-    Queue<AsyncGate> waiters;
+    Queue<AsyncGate>? waiters;
     byte[] hdrBuf;
     byte[] payBuf;
     byte[] txBuf;
     List<int> colTypesScratch;
     List<int> colFlagsScratch;
-    IoPipe readPipe;
+    IoPipe? readPipe;
 
     public MySqlConnection() {
         this.sock = -1;
@@ -56,8 +56,8 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         this.tls = null;
         this.syncLock = new object();
         this.hdrBuf = new byte[5];
-        this.payBuf = null;
-        this.txBuf = null;
+        this.payBuf = MySqlWire.emptyBytes;
+        this.txBuf = MySqlWire.emptyBytes;
         this.colTypesScratch = new List<int>();
         this.colFlagsScratch = new List<int>();
         this.readPipe = null;
@@ -91,16 +91,22 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     }
 
     private async bool AcquireLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (!this.busy) {
                 this.busy = true;
                 return true;
             }
-            g = new AsyncGate();
-            if (this.waiters == null) { this.waiters = new Queue<AsyncGate>(); }
-            this.waiters.Enqueue(g);
+            AsyncGate gate = new AsyncGate();
+            g = gate;
+            Queue<AsyncGate>? w = this.waiters;
+            if (w == null) {
+                w = new Queue<AsyncGate>();
+                this.waiters = w;
+            }
+            w.Enqueue(gate);
         }
+        if (g == null) { return true; }
         bool acquired = false;
         try {
             await g.Wait();
@@ -111,12 +117,13 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
             if (!acquired) {
                 bool foundInQueue = false;
                 lock (this.syncLock) {
-                    if (this.waiters != null) {
-                        int n = this.waiters.Count();
+                    Queue<AsyncGate>? w = this.waiters;
+                    if (w != null) {
+                        int n = w.Count();
                         for (int i = 0; i < n; i = i + 1) {
-                            AsyncGate cur = this.waiters.Dequeue();
+                            AsyncGate cur = w.Dequeue();
                             if (cur == g) { foundInQueue = true; }
-                            else { this.waiters.Enqueue(cur); }
+                            else { w.Enqueue(cur); }
                         }
                     }
                 }
@@ -126,10 +133,11 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     }
 
     private void ReleaseLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
-            if (this.waiters != null && this.waiters.Count() > 0) {
-                g = this.waiters.Dequeue();
+            Queue<AsyncGate>? w = this.waiters;
+            if (w != null && w.Count() > 0) {
+                g = w.Dequeue();
             } else {
                 this.busy = false;
             }
@@ -138,34 +146,36 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     }
 
     private void DisposeReadPipe() {
-        IoPipe rp = this.readPipe;
+        IoPipe? rp = this.readPipe;
         this.readPipe = null;
         if (rp != null) { rp.Dispose(); }
     }
 
     internal async int ReadExactAsync(byte[] dst, int off, int need) {
         if (need <= 0) { return 0; }
-        if (this.tls != null) {
+        TlsStream? tlsStream = this.tls;
+        if (tlsStream != null) {
             int have = 0;
             while (have < need) {
                 nint ptr = (nint)dst + (nint)(off + have);
                 int rem = need - have;
-                int syncRead = this.tls.TryRecvPtrSync(ptr, rem);
+                int syncRead = tlsStream.TryRecvPtrSync(ptr, rem);
                 if (syncRead > 0) {
                     have = have + syncRead;
                     continue;
                 }
                 if (syncRead == 0 || syncRead == -2) { return have; }
-                int read = await this.tls.RecvPtrAsync(ptr, rem);
+                int read = await tlsStream.RecvPtrAsync(ptr, rem);
                 if (read <= 0) { return have; }
                 have = have + read;
             }
             return have;
         }
-        if (this.readPipe == null) {
-            this.readPipe = new IoPipe();
+        IoPipe? pipe = this.readPipe;
+        if (pipe == null) {
+            pipe = new IoPipe();
+            this.readPipe = pipe;
         }
-        IoPipe pipe = this.readPipe;
         int got = 0;
         while (got < need) {
             int avail = pipe.ReadableBytes();
@@ -194,9 +204,9 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     // status: 1 = 成功, 0 = 需回退异步 readPacket()（TLS/缓冲不足/多分片包）。
     internal byte[] tryReadPacketFromPipe(out int status) {
         status = 0;
-        if (this.tls != null) { return null; }
-        IoPipe pipe = this.readPipe;
-        if (pipe == null) { return null; }
+        if (this.tls != null) { return MySqlWire.emptyBytes; }
+        IoPipe? pipe = this.readPipe;
+        if (pipe == null) { return MySqlWire.emptyBytes; }
         int avail = pipe.ReadableBytes();
         if (avail < 4) {
             int cap = pipe.ContiguousWritable();
@@ -207,13 +217,13 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
                     avail = pipe.ReadableBytes();
                 }
             }
-            if (avail < 4) { return null; }
+            if (avail < 4) { return MySqlWire.emptyBytes; }
         }
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[5]; this.hdrBuf = hdr; }
         pipe.Peek(0, hdr, 0, 4);
         int len = (hdr[0] & 255) | ((hdr[1] & 255) << 8) | ((hdr[2] & 255) << 16);
-        if (len >= MySqlPacketBounds.MaxChunkBytes) { return null; }
+        if (len >= MySqlPacketBounds.MaxChunkBytes) { return MySqlWire.emptyBytes; }
         if (avail - 4 < len) {
             int cap = pipe.ContiguousWritable();
             if (cap > 0) {
@@ -223,7 +233,7 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
                     avail = pipe.ReadableBytes();
                 }
             }
-            if (avail - 4 < len) { return null; }
+            if (avail - 4 < len) { return MySqlWire.emptyBytes; }
         }
         this.lastSeq = hdr[3] & 255;
         pipe.AdvanceReader(4);
@@ -240,20 +250,20 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     internal async byte[] readPacket() {
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[5]; this.hdrBuf = hdr; }
-        byte[] pay = null;
+        byte[] pay = MySqlWire.emptyBytes;
         int totalLen = 0;
         this.lastLen = -1;
         bool complete = false;
         try {
             while (true) {
                 int got = await this.ReadExactAsync(hdr, 0, 4);
-                if (got < 4) { this.lastError = "truncated MySQL packet header"; return null; }
+                if (got < 4) { this.lastError = "truncated MySQL packet header"; return MySqlWire.emptyBytes; }
                 int len = (hdr[0] & 255) | ((hdr[1] & 255) << 8) | ((hdr[2] & 255) << 16);
                 this.lastSeq = hdr[3] & 255;
                 int nextLen = MySqlPacketBounds.AppendLength(totalLen, len);
                 if (nextLen < 0) {
                     this.lastError = "MySQL message exceeds 64 MiB receive limit";
-                    return null;
+                    return MySqlWire.emptyBytes;
                 }
                 if (len > 0) {
                     if (totalLen == 0) {
@@ -264,13 +274,13 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
                         pay = merged;
                     }
                     int body = await this.ReadExactAsync(pay, totalLen, len);
-                    if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                    if (body < len) { this.lastError = "truncated MySQL packet body"; return MySqlWire.emptyBytes; }
                 }
                 totalLen = nextLen;
                 if (len < MySqlPacketBounds.MaxChunkBytes) {
                     this.lastLen = totalLen;
                     complete = true;
-                    return pay != null ? pay : new byte[1];
+                    return totalLen > 0 ? pay : new byte[1];
                 }
             }
         } finally {
@@ -283,26 +293,26 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     internal async byte[] readPacketPooled() {
         byte[] hdr = this.hdrBuf;
         if (hdr == null) { hdr = new byte[5]; this.hdrBuf = hdr; }
-        byte[] pay = null;
+        byte[] pay = MySqlWire.emptyBytes;
         int totalLen = 0;
         this.lastLen = -1;
         bool complete = false;
         try {
             while (true) {
                 int got = await this.ReadExactAsync(hdr, 0, 4);
-                if (got < 4) { this.lastError = "truncated MySQL packet header"; return null; }
+                if (got < 4) { this.lastError = "truncated MySQL packet header"; return MySqlWire.emptyBytes; }
                 int len = (hdr[0] & 255) | ((hdr[1] & 255) << 8) | ((hdr[2] & 255) << 16);
                 this.lastSeq = hdr[3] & 255;
                 int nextLen = MySqlPacketBounds.AppendLength(totalLen, len);
                 if (nextLen < 0) {
                     this.lastError = "MySQL message exceeds 64 MiB receive limit";
-                    return null;
+                    return MySqlWire.emptyBytes;
                 }
                 if (totalLen == 0 && len < MySqlPacketBounds.MaxChunkBytes) {
                     pay = this.ensurePayBuf(len);
                     if (len > 0) {
                         int body = await this.ReadExactAsync(pay, 0, len);
-                        if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                        if (body < len) { this.lastError = "truncated MySQL packet body"; return MySqlWire.emptyBytes; }
                     }
                     pay[len] = (byte)0;
                     this.lastLen = len;
@@ -318,13 +328,13 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
                         pay = merged;
                     }
                     int body = await this.ReadExactAsync(pay, totalLen, len);
-                    if (body < len) { this.lastError = "truncated MySQL packet body"; return null; }
+                    if (body < len) { this.lastError = "truncated MySQL packet body"; return MySqlWire.emptyBytes; }
                 }
                 totalLen = nextLen;
                 if (len < MySqlPacketBounds.MaxChunkBytes) {
                     this.lastLen = totalLen;
                     complete = true;
-                    return pay != null ? pay : this.ensurePayBuf(0);
+                    return totalLen > 0 ? pay : this.ensurePayBuf(0);
                 }
             }
         } finally {
@@ -335,7 +345,7 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     // 同步非阻塞发送快路径：全发完返回 totalBytes，遇 EAGAIN 返回已发偏移，致命错误返回 -1。
     internal int trySendPtrSync(nint ptr, int totalBytes) {
         if (totalBytes <= 0) { return 0; }
-        TlsStream stream = this.tls;
+        TlsStream? stream = this.tls;
         if (stream != null) {
             long raw = stream.TrySendViewSyncRaw(new StringView(ptr, totalBytes));
             if (raw == (long)totalBytes) { return totalBytes; }
@@ -359,8 +369,9 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     internal async int sendPtrRemainderAsync(nint ptr, int off, int totalBytes) {
         while (off < totalBytes) {
             int rem = totalBytes - off;
-            int sent = this.tls != null
-                ? await this.tls.SendViewAsync(new StringView(ptr + (nint)off, rem))
+            TlsStream? tlsStream = this.tls;
+            int sent = tlsStream != null
+                ? await tlsStream.SendViewAsync(new StringView(ptr + (nint)off, rem))
                 : await Socket.SendPtrAsync(this.sock, ptr + (nint)off, rem);
             if (sent <= 0) { return -1; }
             off = off + sent;
@@ -404,9 +415,8 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
     }
 
     internal async int writePacket(string payload, int len, int seq) {
-        byte[] buf = null;
         if (len < 16777215) {
-            buf = this.ensureTxBuf(len + 5);
+            byte[] buf = this.ensureTxBuf(len + 5);
             buf[0] = (byte)(len & 255);
             buf[1] = (byte)((len >> 8) & 255);
             buf[2] = (byte)((len >> 16) & 255);
@@ -478,12 +488,13 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         if (plugin == "caching_sha2_password") { outLen[0] = 32; return scramble41(pw, nonce20); }
         if (plugin == "mysql_native_password") { outLen[0] = 20; return scrambleNative(pw, nonce20); }
         outLen[0] = -1;
-        return null;
+        return MySqlWire.emptyBytes;
     }
 
     static byte[] pemToDer(string pem, int pemLen, List<int> outLen) {
+        outLen[0] = 0;
         int begin = MySqlWire.FindSub(pem, pemLen, "-----BEGIN", 10, 0);
-        if (begin < 0) { return null; }
+        if (begin < 0) { return MySqlWire.emptyBytes; }
         int hb = begin;
         while (hb < pemLen && (pem[hb] & 255) != 10) { hb = hb + 1; }
         hb = hb + 1;
@@ -499,44 +510,45 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         List<int> dl = new List<int>(); dl.Add(0);
         byte[]? der = Base64.Decode(b64.ToStr(0, o), dl);
         outLen[0] = dl[0];
-        return der != null ? der : new byte[0];
+        return der != null ? der : MySqlWire.emptyBytes;
     }
 
     static byte[] fullAuthCipher(string der, int derLen, string obf, int obfLen, string seed, List<int> kOut) {
-        if (der == null || derLen <= 0 || derLen > der.Length) { return null; }
+        kOut[0] = 0;
+        if (der == null || derLen <= 0 || derLen > der.Length) { return MySqlWire.emptyBytes; }
         List<int> c = new List<int>(); c.Add(0);
-        if (c[0] >= derLen) { return null; }
+        if (c[0] >= derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + 1;
         int outerLen = MySqlWire.ReadDerLen(der, c);
-        if (outerLen < 0 || c[0] + outerLen > derLen) { return null; }
-        if (c[0] >= derLen) { return null; }
+        if (outerLen < 0 || c[0] + outerLen > derLen) { return MySqlWire.emptyBytes; }
+        if (c[0] >= derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + 1;
         int algLen = MySqlWire.ReadDerLen(der, c);
-        if (algLen < 0 || c[0] + algLen > derLen) { return null; }
+        if (algLen < 0 || c[0] + algLen > derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + algLen;
-        if (c[0] >= derLen) { return null; }
+        if (c[0] >= derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + 1;
         int bitLen = MySqlWire.ReadDerLen(der, c);
-        if (bitLen <= 0 || c[0] + bitLen > derLen) { return null; }
+        if (bitLen <= 0 || c[0] + bitLen > derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + 1;
-        if (c[0] >= derLen) { return null; }
+        if (c[0] >= derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + 1;
         int innerLen = MySqlWire.ReadDerLen(der, c);
-        if (innerLen < 0 || c[0] + innerLen > derLen) { return null; }
-        if (c[0] >= derLen) { return null; }
+        if (innerLen < 0 || c[0] + innerLen > derLen) { return MySqlWire.emptyBytes; }
+        if (c[0] >= derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + 1;
         int nLen = MySqlWire.ReadDerLen(der, c);
-        if (nLen <= 0 || c[0] + nLen > derLen) { return null; }
+        if (nLen <= 0 || c[0] + nLen > derLen) { return MySqlWire.emptyBytes; }
         int origStart = c[0];
         int nStart = origStart;
         int useLen = nLen;
         if (useLen > 0 && (der[nStart] & 255) == 0) { nStart = nStart + 1; useLen = useLen - 1; }
-        if (useLen <= 0) { return null; }
+        if (useLen <= 0) { return MySqlWire.emptyBytes; }
         c[0] = origStart + nLen;
-        if (c[0] >= derLen) { return null; }
+        if (c[0] >= derLen) { return MySqlWire.emptyBytes; }
         c[0] = c[0] + 1;
         int eLen = MySqlWire.ReadDerLen(der, c);
-        if (eLen <= 0 || c[0] + eLen > derLen) { return null; }
+        if (eLen <= 0 || c[0] + eLen > derLen) { return MySqlWire.emptyBytes; }
         int eStart = c[0];
         byte[] nBuf = new byte[useLen + 1];
         for (int i = 0; i < useLen; i = i + 1) { nBuf[i] = (byte)(der[nStart + i] & 255); }
@@ -544,7 +556,7 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         for (int i = 0; i < eLen; i = i + 1) { eBuf[i] = (byte)(der[eStart + i] & 255); }
         byte[]? cph = Rsa.EncryptOaep(obf, obfLen, nBuf, useLen, eBuf, eLen, 1, seed);
         kOut[0] = cph != null ? useLen : 0;
-        return cph != null ? cph : new byte[0];
+        return cph != null ? cph : MySqlWire.emptyBytes;
     }
 
     public static async MySqlConnection OpenParamsAsync(string host, int port,
@@ -595,7 +607,7 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
             this.lastError = "failed to send SSLRequest";
             return false;
         }
-        TlsContext tlsCtx = TlsContext.CreateClient();
+        TlsContext? tlsCtx = TlsContext.CreateClient();
         if (tlsCtx == null) {
             this.lastError = "TLS init failed: " + TlsStream.LastError();
             return false;
@@ -832,9 +844,8 @@ public partial class MySqlConnection : IDbConnection, IPoolSessionReset {
         if (sql == null) { return -1; }
         int slen = sql.Length;
         int len = slen + 1;
-        byte[] buf = null;
         if (len < 16777215) {
-            buf = this.ensureTxBuf(len + 5);
+            byte[] buf = this.ensureTxBuf(len + 5);
             buf[0] = (byte)(len & 255);
             buf[1] = (byte)((len >> 8) & 255);
             buf[2] = (byte)((len >> 16) & 255);

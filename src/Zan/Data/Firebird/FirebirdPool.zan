@@ -41,7 +41,7 @@ public class FirebirdPool : IDisposable {
     }
 
     // 借出连接（复用空闲或新建，饱和时协程挂起等待，超时或关闭返回 null）。
-    public async FirebirdConnection AcquireAsync() {
+    public async FirebirdConnection? AcquireAsync() {
         PoolOpenAsync<FirebirdConnection> open = this.OpenOne;
         Predicate<FirebirdConnection> connected = FirebirdPool.IsUsable;
         Action<FirebirdConnection> close = FirebirdPool.CloseConnection;
@@ -49,17 +49,17 @@ public class FirebirdPool : IDisposable {
         return await this.core.AcquireAsync(open, connected, close, failed);
     }
 
-    static bool IsUsable(FirebirdConnection c) { return c != null && c.IsConnected(); }
-    static void CloseConnection(FirebirdConnection c) { if (c != null) { c.Close(); } }
+    static bool IsUsable(FirebirdConnection c) { return c.IsConnected(); }
+    static void CloseConnection(FirebirdConnection c) { c.Close(); }
 
-    static void ReportOpenFailure(FirebirdConnection c, Exception error) {
+    static void ReportOpenFailure(FirebirdConnection? c, Exception? error) {
         string why = error != null ? error.Message : (c != null ? c.lastError : "");
         Console.WriteLine("[firebirdpool] connect failed: "
             + (why != null && why.Length > 0 ? why : "refused, timeout, or auth rejected"));
     }
 
     // 归还连接；已损坏或池已关闭时直接关闭丢弃，残留未收尾事务则由清理协程回滚后再回池。
-    public void Release(FirebirdConnection c) {
+    public void Release(FirebirdConnection? c) {
         if (c == null || !this.core.RemoveBorrowed(c)) { return; }
         if (this.core.IsClosed() || !c.IsConnected()) {
             this.CloseAndDrop(c);

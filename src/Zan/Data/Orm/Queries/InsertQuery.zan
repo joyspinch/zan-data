@@ -11,7 +11,7 @@ public class InsertQuery<T> {
     public Insert inner;
     public Meta meta;
 
-    public InsertQuery(IDbExecutor db, object entity, Meta meta) {
+    public InsertQuery(IDbExecutor db, object? entity, Meta meta) {
         if (meta == null) { throw new ArgumentNullException("meta"); }
         this.meta = meta;
         this.inner = Insert.Create(db, this.meta);

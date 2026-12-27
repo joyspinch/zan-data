@@ -4,42 +4,45 @@ using Zan.Data;
 namespace Zan.Data.Orm;
 
 public class UnitOfWork : IUnitOfWork {
-    public IDbConnection conn;
-    public DbPool pool;
+    public IDbConnection? conn;
+    public DbPool? pool;
     public bool committed;
     public bool rolledBack;
     public bool closeOnDispose;
 
     // 活着的保存点（按建立顺序）。事务结束时一并作废。
     public List<string> savepoints;
-    private Dictionary<string, int> savepointIndex;
+    private Dictionary<string, int>? savepointIndex;
 
-    public UnitOfWork(IDbConnection conn, bool closeOnDispose) {
+    public UnitOfWork(IDbConnection? conn, bool closeOnDispose) {
         this.conn = conn;
         this.pool = null;
         this.committed = false;
         this.rolledBack = false;
         this.closeOnDispose = closeOnDispose;
         this.savepoints = new List<string>();
+        this.savepointIndex = null;
         this.Begin();
     }
 
-    public UnitOfWork(IDbConnection conn, DbPool pool, bool closeOnDispose) {
+    public UnitOfWork(IDbConnection? conn, DbPool? pool, bool closeOnDispose) {
         this.conn = conn;
         this.pool = pool;
         this.committed = false;
         this.rolledBack = false;
         this.closeOnDispose = closeOnDispose;
         this.savepoints = new List<string>();
+        this.savepointIndex = null;
         this.Begin();
     }
 
     private void Begin() {
-        if (this.conn != null) {
+        IDbConnection? c = this.conn;
+        if (c != null) {
             // 已被外层持有的连接不能进入失败清理，否则会关闭外层事务。
-            ZanSql.CheckTransactionConnection(this.conn);
+            ZanSql.CheckTransactionConnection(c);
             try {
-                this.conn.BeginTransaction();
+                c.BeginTransaction();
             } catch (Exception) {
                 // BEGIN may have reached the server; never reuse an uncertain session.
                 this.DiscardConnection();
@@ -48,19 +51,19 @@ public class UnitOfWork : IUnitOfWork {
         }
     }
 
-    public static UnitOfWork Create(IDbConnection conn, bool closeOnDispose) {
+    public static UnitOfWork Create(IDbConnection? conn, bool closeOnDispose) {
         return new UnitOfWork(conn, closeOnDispose);
     }
 
-    public static UnitOfWork Create(IDbConnection conn, DbPool pool, bool closeOnDispose) {
+    public static UnitOfWork Create(IDbConnection? conn, DbPool? pool, bool closeOnDispose) {
         return new UnitOfWork(conn, pool, closeOnDispose);
     }
 
-    public static async UnitOfWork CreateAsync(IDbConnection conn, bool closeOnDispose) {
+    public static async UnitOfWork CreateAsync(IDbConnection? conn, bool closeOnDispose) {
         return await UnitOfWork.CreateAsync(conn, null, closeOnDispose);
     }
 
-    public static async UnitOfWork CreateAsync(IDbConnection conn, DbPool pool, bool closeOnDispose) {
+    public static async UnitOfWork CreateAsync(IDbConnection? conn, DbPool? pool, bool closeOnDispose) {
         UnitOfWork uow = new UnitOfWork(null, pool, closeOnDispose);
         uow.conn = conn;
         if (conn != null) {
@@ -78,7 +81,7 @@ public class UnitOfWork : IUnitOfWork {
         return uow;
     }
 
-    public IDbConnection GetConnection() {
+    public IDbConnection? GetConnection() {
         if (this.committed || this.rolledBack) { return null; }
         return this.conn;
     }
@@ -100,8 +103,9 @@ public class UnitOfWork : IUnitOfWork {
 
     // 该连接的后端（决定保存点方言）。
     int SpProvider() {
-        if (this.conn == null) { return DbProvider.Unknown; }
-        return this.conn.GetProvider();
+        IDbConnection? c = this.conn;
+        if (c == null) { return DbProvider.Unknown; }
+        return c.GetProvider();
     }
 
     // 浅层从栈顶查找，避免给普通事务分配字典。深层按键直接定位。
@@ -110,9 +114,10 @@ public class UnitOfWork : IUnitOfWork {
         if (last < 0) { return -1; }
         if (this.savepoints[last] == name) { return last; }
         string key = Savepoint.LookupKey(provider, name);
-        if (this.savepointIndex != null) {
-            int at;
-            return this.savepointIndex.TryGetValue(key, out at) ? at : -1;
+        Dictionary<string, int>? idx = this.savepointIndex;
+        if (idx != null) {
+            int at = -1;
+            return idx.TryGetValue(key, out at) ? at : -1;
         }
         for (int i = last; i >= 0; i--) {
             string original = this.savepoints[i];
@@ -131,13 +136,15 @@ public class UnitOfWork : IUnitOfWork {
     // 数据库命令成功后才更新本地状态。保留原始拼写，便于诊断和生成后续语句。
     private void SpPush(int provider, string name) {
         int at = this.savepoints.Count;
-        if (at == 8 && this.savepointIndex == null) {
-            this.savepointIndex = new Dictionary<string, int>();
+        Dictionary<string, int>? idx = this.savepointIndex;
+        if (at == 8 && idx == null) {
+            idx = new Dictionary<string, int>();
             for (int i = 0; i < at; i++) {
-                this.savepointIndex.Add(Savepoint.LookupKey(provider, this.savepoints[i]), i);
+                idx.Add(Savepoint.LookupKey(provider, this.savepoints[i]), i);
             }
+            this.savepointIndex = idx;
         }
-        if (this.savepointIndex != null) { this.savepointIndex.Add(Savepoint.LookupKey(provider, name), at); }
+        if (idx != null) { idx.Add(Savepoint.LookupKey(provider, name), at); }
         this.savepoints.Add(name);
     }
 
@@ -145,10 +152,11 @@ public class UnitOfWork : IUnitOfWork {
         if (keep == 0) { this.SpClear(); return; }
         // 退回浅栈后释放大索引，留出间隔避免反复跨过建表阈值。
         if (keep <= 4) { this.savepointIndex = null; }
+        Dictionary<string, int>? idx = this.savepointIndex;
         while (this.savepoints.Count > keep) {
             int last = this.savepoints.Count - 1;
-            if (this.savepointIndex != null) {
-                this.savepointIndex.Remove(Savepoint.LookupKey(provider, this.savepoints[last]));
+            if (idx != null) {
+                idx.Remove(Savepoint.LookupKey(provider, this.savepoints[last]));
             }
             this.savepoints.RemoveAt(last);
         }
@@ -161,24 +169,27 @@ public class UnitOfWork : IUnitOfWork {
 
     // Uncertain transaction state must never return to a pool.
     void DiscardConnection() {
-        IDbConnection c = this.conn;
+        IDbConnection? c = this.conn;
         this.conn = null;
         this.SpClear();
         if (c != null) {
             try { c.Close(); }
             catch (Exception) { /* Don't mask the transaction failure during cleanup. */ }
-            finally { if (this.pool != null) { this.pool.Drop(c); } }
+            finally {
+                DbPool? p = this.pool;
+                if (p != null) { p.Drop(c); }
+            }
         }
     }
 
     void SpExecute(string sql) {
-        if (this.conn.Execute(sql) < 0) {
+        if (this.RequireConn().Execute(sql) < 0) {
             throw new DbException("Savepoint command failed: " + sql, 0, this.SpProvider());
         }
     }
 
     async bool SpExecuteAsync(string sql) {
-        if (await this.conn.ExecuteAsync(sql) < 0) {
+        if (await this.RequireConn().ExecuteAsync(sql) < 0) {
             throw new DbException("Savepoint command failed: " + sql, 0, this.SpProvider());
         }
         return true;
@@ -232,9 +243,10 @@ public class UnitOfWork : IUnitOfWork {
     public async bool ReleaseSavepointAsync(string name) { return await this.SpFinishAsync(name, true); }
 
     public void Commit() {
-        if (!this.committed && !this.rolledBack && this.conn != null) {
+        IDbConnection? c = this.conn;
+        if (!this.committed && !this.rolledBack && c != null) {
             try {
-                this.conn.Commit();
+                c.Commit();
             } catch (Exception) {
                 this.DiscardConnection();
                 throw;
@@ -246,9 +258,10 @@ public class UnitOfWork : IUnitOfWork {
     }
 
     public void Rollback() {
-        if (!this.committed && !this.rolledBack && this.conn != null) {
+        IDbConnection? c = this.conn;
+        if (!this.committed && !this.rolledBack && c != null) {
             try {
-                this.conn.Rollback();
+                c.Rollback();
             } catch (Exception) {
                 this.DiscardConnection();
                 throw;
@@ -259,9 +272,10 @@ public class UnitOfWork : IUnitOfWork {
     }
 
     public async bool CommitAsync() {
-        if (!this.committed && !this.rolledBack && this.conn != null) {
+        IDbConnection? c = this.conn;
+        if (!this.committed && !this.rolledBack && c != null) {
             try {
-                bool ok = await this.conn.CommitAsync();
+                bool ok = await c.CommitAsync();
                 if (!ok) { this.DiscardConnection(); return false; }
                 this.committed = true;
                 this.SpClear();
@@ -275,9 +289,10 @@ public class UnitOfWork : IUnitOfWork {
     }
 
     public async bool RollbackAsync() {
-        if (!this.committed && !this.rolledBack && this.conn != null) {
+        IDbConnection? c = this.conn;
+        if (!this.committed && !this.rolledBack && c != null) {
             try {
-                bool ok = await this.conn.RollbackAsync();
+                bool ok = await c.RollbackAsync();
                 if (!ok) { this.DiscardConnection(); return false; }
                 this.rolledBack = true;
                 this.SpClear();
@@ -295,18 +310,20 @@ public class UnitOfWork : IUnitOfWork {
             try { this.Rollback(); }
             catch (Exception) { this.DiscardConnection(); }
         }
-        IDbConnection c = this.conn;
+        IDbConnection? c = this.conn;
         this.conn = null;
         if (c == null) { return; }
-        if (this.pool != null) { this.pool.Release(c); }
+        DbPool? p = this.pool;
+        if (p != null) { p.Release(c); }
         else if (this.closeOnDispose) { c.Close(); }
     }
 
     private IDbConnection RequireConn() {
-        if (this.conn == null || this.committed || this.rolledBack) {
+        IDbConnection? c = this.conn;
+        if (c == null || this.committed || this.rolledBack) {
             throw new InvalidOperationException("UnitOfWork has no active connection");
         }
-        return this.conn;
+        return c;
     }
 
     // IDbExecutor 实现

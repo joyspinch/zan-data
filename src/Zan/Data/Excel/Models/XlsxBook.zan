@@ -12,23 +12,25 @@ public class XlsxBook {
     // 静态 OPC 部件字节及预压缩缓存（只读共享，免每次保存重复构造、CRC 与 Deflate）。
     private static object staticPartsLock = new object();
     private static bool staticPartsReady = false;
-    private static byte[] cachedRootRels;
-    private static byte[] cachedRootRelsZ6;
+    private static byte[] emptyBytes = new byte[0];
+    private static int[] emptyWidths = new int[0];
+    private static byte[] cachedRootRels = XlsxBook.emptyBytes;
+    private static byte[] cachedRootRelsZ6 = XlsxBook.emptyBytes;
     private static int cachedRootRelsCrc;
-    private static byte[] cachedCoreProps;
-    private static byte[] cachedCorePropsZ6;
+    private static byte[] cachedCoreProps = XlsxBook.emptyBytes;
+    private static byte[] cachedCorePropsZ6 = XlsxBook.emptyBytes;
     private static int cachedCorePropsCrc;
-    private static byte[] cachedAppProps;
-    private static byte[] cachedAppPropsZ6;
+    private static byte[] cachedAppProps = XlsxBook.emptyBytes;
+    private static byte[] cachedAppPropsZ6 = XlsxBook.emptyBytes;
     private static int cachedAppPropsCrc;
-    private static byte[] cachedStylesXml;
-    private static byte[] cachedStylesXmlZ6;
+    private static byte[] cachedStylesXml = XlsxBook.emptyBytes;
+    private static byte[] cachedStylesXmlZ6 = XlsxBook.emptyBytes;
     private static int cachedStylesXmlCrc;
-    private static byte[] cachedCt1;
-    private static byte[] cachedCt1Z6;
+    private static byte[] cachedCt1 = XlsxBook.emptyBytes;
+    private static byte[] cachedCt1Z6 = XlsxBook.emptyBytes;
     private static int cachedCt1Crc;
-    private static byte[] cachedWbRels1;
-    private static byte[] cachedWbRels1Z6;
+    private static byte[] cachedWbRels1 = XlsxBook.emptyBytes;
+    private static byte[] cachedWbRels1Z6 = XlsxBook.emptyBytes;
     private static int cachedWbRels1Crc;
 
     private static byte[] GrowBuf(byte[] buf, int pos, long needExtra, long pad) {
@@ -558,7 +560,7 @@ public class XlsxBook {
                 if (cell == null || cell.kind == 0) { continue; }
                 int kind = cell.kind;
                 if (kind == 1 && (cell.text == null || cell.text.Length == 0)) { continue; }
-                string numTxt = null;
+                string numTxt = "";
                 long need = 96L;
                 if (kind == 1) { need = 96L + (long)cell.text.Length * 5L; }
                 else if (kind == 2 && cell.text != null) {
@@ -898,7 +900,7 @@ public class XlsxBook {
 
         bool trackWidths = s != null && s.autoWidth && s.maxCols > 0;
         int mc = trackWidths ? s.maxCols : 0;
-        int[] widths = trackWidths ? new int[mc] : null;
+        int[] widths = trackWidths ? new int[mc] : XlsxBook.emptyWidths;
         if (trackWidths) {
             for (int c = 0; c < mc; c = c + 1) { widths[c] = 8; }
         }
@@ -965,7 +967,7 @@ public class XlsxBook {
                     if (wlen > widths[c]) { widths[c] = wlen; }
                 }
                 if (kind == 1 && (cell.text == null || cell.text.Length == 0)) { continue; }
-                string numTxt = null;
+                string numTxt = "";
                 long need = 96L;
                 if (kind == 1) { need = 96L + (long)cell.text.Length * 5L; }
                 else if (kind == 2 && cell.text != null) {

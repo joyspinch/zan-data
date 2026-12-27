@@ -10,36 +10,37 @@ namespace Zan.Data.Redis;
 
 // 协程化 RESP2 Redis 客户端，支持连接池透明路由与回复预算保护。
 public partial class RedisClient {
-    nint sock;
-    string host;
-    int port;
+    internal static byte[] emptyBytes = new byte[0];
+    nint sock = -1;
+    string host = "";
+    int port = 6379;
     bool connected;
-    string lastError;
-    string protocolError;
+    string lastError = "";
+    string protocolError = "";
     private const int MaxProtocolLineBytes = 65536;
     private const int MaxReceiveBufferBytes = 1073741824;
     private const int MaxProtocolArrayDepth = 64;
     int maxReplyPayloadBytes;
     int maxReplyNodes;
-    object syncLock;
+    object syncLock = new object();
     bool busy;
-    Queue<AsyncGate> waiters;
+    Queue<AsyncGate> waiters = new Queue<AsyncGate>();
 
-    byte[] inbuf;
+    byte[] inbuf = RedisClient.emptyBytes;
     int incap;
     int inhead;
     int intail;
-    StringBuilder cmdSb;
-    byte[] txBuf;
-    RedisReplyBudget replyBudget;
+    StringBuilder? cmdSb;
+    byte[] txBuf = RedisClient.emptyBytes;
+    RedisReplyBudget? replyBudget;
     private const int ReadChunk = 16384;
     private const int MaxRetainedReceiveBytes = 65536;
-    TlsStream tls;
+    TlsStream? tls;
 
-    RedisPool pool;
-    public RedisSerializer Serialize;
-    public RedisDeserializer Deserialize;
-    public NoticeEventHandler Notice;
+    RedisPool? pool;
+    public RedisSerializer? Serialize;
+    public RedisDeserializer? Deserialize;
+    public NoticeEventHandler? Notice;
     private static long noticeFailures;
     public static long NoticeFailureCount { get { return Atomic.Load(ref noticeFailures, MemoryOrder.SeqCst); } }
 
@@ -66,11 +67,11 @@ public partial class RedisClient {
         this.initPool(RedisOptions.Parse(connectionString));
     }
 
-    public RedisClient(RedisOptions options) {
+    public RedisClient(RedisOptions? options) {
         this.initPool(options);
     }
 
-    public RedisClient(RedisPool pool) {
+    public RedisClient(RedisPool? pool) {
         this.initMembers();
         this.pool = pool;
     }
@@ -84,17 +85,15 @@ public partial class RedisClient {
         this.protocolError = "";
         this.maxReplyPayloadBytes = RedisReplyBudget.DefaultPayloadBytes;
         this.maxReplyNodes = RedisReplyBudget.DefaultNodes;
-        this.inbuf = null;
+        this.inbuf = RedisClient.emptyBytes;
         this.incap = 0;
         this.inhead = 0;
         this.intail = 0;
         this.cmdSb = null;
-        this.txBuf = null;
+        this.txBuf = RedisClient.emptyBytes;
         this.replyBudget = null;
         this.tls = null;
-        this.syncLock = new object();
         this.busy = false;
-        this.waiters = new Queue<AsyncGate>();
         this.pool = null;
         this.Serialize = null;
         this.Deserialize = null;
@@ -129,32 +128,38 @@ public partial class RedisClient {
         return RedisClient.CommandSummaryFixed(args[0], args.Count);
     }
 
-    public string SerializeObject(object obj) {
+    public string SerializeObject(object? obj) {
         if (obj == null) { return ""; }
-        if (this.Serialize != null) { return this.Serialize(obj); }
-        if (this.pool != null) {
-            RedisSerializer ps = this.pool.GetSerializer();
+        RedisSerializer? ser = this.Serialize;
+        if (ser != null) { return ser(obj); }
+        RedisPool? p = this.pool;
+        if (p != null) {
+            RedisSerializer? ps = p.GetSerializer();
             if (ps != null) { return ps(obj); }
         }
         return Convert.ToString(obj);
     }
 
     public string SerializeValue<T>(T val) {
-        if ((object)val == null) { return ""; }
-        if (this.Serialize != null) { return this.Serialize((object)val); }
-        if (this.pool != null) {
-            RedisSerializer ps = this.pool.GetSerializer();
+        if ((object?)val == null) { return ""; }
+        RedisSerializer? ser = this.Serialize;
+        if (ser != null) { return ser((object)val); }
+        RedisPool? p = this.pool;
+        if (p != null) {
+            RedisSerializer? ps = p.GetSerializer();
             if (ps != null) { return ps((object)val); }
         }
         if (typeof(T) == typeof(string)) { return (string)(object)val; }
         return Json.Serialize<T>(val);
     }
 
-    public T DeserializeObject<T>(string val) {
+    public T DeserializeObject<T>(string? val) {
         if (val == null || val.Length == 0) { return default(T); }
-        if (this.Deserialize != null) { return (T)this.Deserialize(val, typeof(T)); }
-        if (this.pool != null) {
-            RedisDeserializer pd = this.pool.GetDeserializer();
+        RedisDeserializer? deser = this.Deserialize;
+        if (deser != null) { return (T)deser(val, typeof(T)); }
+        RedisPool? p = this.pool;
+        if (p != null) {
+            RedisDeserializer? pd = p.GetDeserializer();
             if (pd != null) { return (T)pd(val, typeof(T)); }
         }
         if (typeof(T) == typeof(string)) {
@@ -167,55 +172,55 @@ public partial class RedisClient {
         return Json.Deserialize<T>(val);
     }
 
-    void initPool(RedisOptions opt) {
-        if (opt == null) { opt = new RedisOptions(); }
+    void initPool(RedisOptions? opt) {
+        RedisOptions opts = opt != null ? opt : new RedisOptions();
         this.initMembers();
-        this.host = opt.host;
-        this.port = opt.port;
-        this.pool = new RedisPool(opt);
+        this.host = opts.host;
+        this.port = opts.port;
+        this.pool = new RedisPool(opts);
     }
 
     public RedisClient() {
         this.initMembers();
     }
 
-    public static async RedisClient ConnectAsync(string host, int port) {
+    public static async RedisClient? ConnectAsync(string host, int port) {
         return await RedisClient.ConnectAsync(host, port, 0);
     }
 
-    public static async RedisClient ConnectAsync(string host, int port, int timeoutMs) {
+    public static async RedisClient? ConnectAsync(string host, int port, int timeoutMs) {
         return await RedisClient.doConnect(host, port, timeoutMs, false);
     }
 
-    public static async RedisClient ConnectAsync(string connectionString) {
+    public static async RedisClient? ConnectAsync(string connectionString) {
         return await RedisClient.ConnectAsync(RedisOptions.Parse(connectionString));
     }
 
-    public static async RedisClient ConnectAsync(RedisOptions opt) {
-        if (opt == null) { opt = new RedisOptions(); }
-        RedisClient c = await RedisClient.doConnect(opt.host, opt.port, opt.connectTimeoutMs, opt.ssl);
+    public static async RedisClient? ConnectAsync(RedisOptions? opt) {
+        RedisOptions opts = opt != null ? opt : new RedisOptions();
+        RedisClient? c = await RedisClient.doConnect(opts.host, opts.port, opts.connectTimeoutMs, opts.ssl);
         if (c == null) { return null; }
-        if (opt.password != null && opt.password.Length > 0) {
-            bool authOk = (opt.user != null && opt.user.Length > 0)
-                ? await c.AuthAsync(opt.user, opt.password)
-                : await c.AuthAsync(opt.password);
+        if (opts.password != null && opts.password.Length > 0) {
+            bool authOk = (opts.user != null && opts.user.Length > 0)
+                ? await c.AuthAsync(opts.user, opts.password)
+                : await c.AuthAsync(opts.password);
             if (!authOk) {
                 c.Close();
                 return null;
             }
         }
-        if (opt.database > 0 && !await c.SelectAsync(opt.database)) {
+        if (opts.database > 0 && !await c.SelectAsync(opts.database)) {
             c.Close();
             return null;
         }
         return c;
     }
 
-    public static async RedisClient ConnectSecureAsync(string host, int port, int timeoutMs) {
+    public static async RedisClient? ConnectSecureAsync(string host, int port, int timeoutMs) {
         return await RedisClient.doConnect(host, port, timeoutMs, true);
     }
 
-    static async RedisClient doConnect(string host, int port, int timeoutMs, bool secure) {
+    static async RedisClient? doConnect(string host, int port, int timeoutMs, bool secure) {
         if (host == null || host.Length == 0 || port <= 0 || port > 65535) {
             return null;
         }
@@ -234,7 +239,7 @@ public partial class RedisClient {
         }
         Socket.SetNoDelay(c.sock);
         if (secure) {
-            TlsContext tlsCtx = TlsContext.CreateClient();
+            TlsContext? tlsCtx = TlsContext.CreateClient();
             if (tlsCtx == null) {
                 Socket.Close(c.sock);
                 c.sock = -1;
@@ -242,8 +247,9 @@ public partial class RedisClient {
             }
             if (!c.tlsVerify || !RedisClient.verifyTls) { tlsCtx.DisableVerify(); }
             int hsTimeout = timeoutMs > 0 ? timeoutMs : 15000;
-            c.tls = await TlsStream.ConnectAsync(tlsCtx, c.sock, host, hsTimeout);
-            if (c.tls == null) {
+            TlsStream? stream = await TlsStream.ConnectAsync(tlsCtx, c.sock, host, hsTimeout);
+            c.tls = stream;
+            if (stream == null) {
                 Socket.Close(c.sock);
                 c.sock = -1;
                 return null;
@@ -268,23 +274,26 @@ public partial class RedisClient {
     }
 
     async bool AcquireLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (!this.busy) {
                 this.busy = true;
                 return true;
             }
-            g = new AsyncGate();
+            AsyncGate created = new AsyncGate();
             if (this.waiters == null) { this.waiters = new Queue<AsyncGate>(); }
-            this.waiters.Enqueue(g);
+            this.waiters.Enqueue(created);
+            g = created;
         }
+        if (g == null) { return true; }
+        AsyncGate gate = g;
         bool acquired = false;
         try {
-            await g.Wait();
+            await gate.Wait();
             acquired = true;
             return true;
         } finally {
-            g.Close();
+            gate.Close();
             if (!acquired) {
                 bool handoff = false;
                 lock (this.syncLock) {
@@ -293,7 +302,7 @@ public partial class RedisClient {
                         bool removed = false;
                         for (int i = 0; i < n; i = i + 1) {
                             AsyncGate item = this.waiters.Dequeue();
-                            if (!removed && item == g) {
+                            if (!removed && item == gate) {
                                 removed = true;
                             } else {
                                 this.waiters.Enqueue(item);
@@ -310,7 +319,7 @@ public partial class RedisClient {
     }
 
     void ReleaseLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (this.waiters != null && this.waiters.Count() > 0) {
                 g = this.waiters.Dequeue();
@@ -322,8 +331,8 @@ public partial class RedisClient {
     }
 
     public void Close() {
-        RedisPool p = null;
-        TlsStream t = null;
+        RedisPool? p = null;
+        TlsStream? t = null;
         nint s = -1;
         lock (this.syncLock) {
             p = this.pool;
@@ -333,12 +342,12 @@ public partial class RedisClient {
             s = this.sock;
             this.sock = -1;
             this.connected = false;
-            this.inbuf = null;
+            this.inbuf = RedisClient.emptyBytes;
             this.inhead = 0;
             this.intail = 0;
             this.incap = 0;
             this.cmdSb = null;
-            this.txBuf = null;
+            this.txBuf = RedisClient.emptyBytes;
             this.replyBudget = null;
         }
         try {
@@ -358,7 +367,7 @@ public partial class RedisClient {
         this.Close();
     }
 
-    static RedisReply makeErrorReply(string msg) {
+    internal static RedisReply makeErrorReply(string msg) {
         RedisReply r = new RedisReply();
         r.kind = RedisReply.ERROR;
         r.str = msg;
@@ -370,7 +379,7 @@ public partial class RedisClient {
     }
 
     string sliceBytes(int start, int len) {
-        if (this.inbuf == null || start < 0 || len <= 0) { return ""; }
+        if (this.inbuf.Length == 0 || start < 0 || len <= 0) { return ""; }
         return this.inbuf.ToStr(start, len);
     }
 
@@ -412,8 +421,8 @@ public partial class RedisClient {
         int take = Math.Min(maxBytes, RedisClient.ReadChunk);
         if (!this.ensureRoom(take)) { return 0; }
         byte[] buf = this.inbuf;
-        if (buf == null) { return 0; }
-        TlsStream stream = this.tls;
+        if (buf.Length == 0) { return 0; }
+        TlsStream? stream = this.tls;
         int off = this.intail;
         nint dstPtr = (nint)buf + (nint)off;
         int n = 0;
@@ -465,7 +474,7 @@ public partial class RedisClient {
         }
     }
 
-    async string readLine(RedisReplyBudget budget) {
+    async string? readLine(RedisReplyBudget budget) {
         int scanned = 0;
         while (this.connected) {
             int available = this.intail - this.inhead;
@@ -515,7 +524,7 @@ public partial class RedisClient {
         return null;
     }
 
-    async string readBulk(int n) {
+    async string? readBulk(int n) {
         if (n < 0) {
             this.failProtocol("negative bulk string length");
             return null;
@@ -532,9 +541,9 @@ public partial class RedisClient {
 
     // 同步零协程快路径：当完整非数组节点（+/-/:/$）已在 inbuf 中时直接解析返回。
     // status: 1 = 成功, 0 = 数据不足或为数组需回退异步路径（不修改 inhead 与 budget）, -1 = 协议错误。
-    RedisReply tryReadLeafSync(RedisReplyBudget budget, out int status) {
+    RedisReply? tryReadLeafSync(RedisReplyBudget budget, out int status) {
         status = 0;
-        if (!this.connected || this.inbuf == null) { return null; }
+        if (!this.connected || this.inbuf.Length == 0) { return null; }
         int available = this.intail - this.inhead;
         if (available < 3) { return null; }
         int window = available;
@@ -583,7 +592,7 @@ public partial class RedisClient {
                 status = -1;
                 return this.protocolFailure();
             }
-            string rest = null;
+            string rest = "";
             if (prefix == 43 && payLen == 2
                 && this.inbuf[this.inhead + 1] == 79 && this.inbuf[this.inhead + 2] == 75) {
                 rest = "OK";
@@ -665,7 +674,7 @@ public partial class RedisClient {
     // status: 1 = 数组头已解析且节点预算已扣减, 2 = *-1 空数组(NIL), 0 = 数据不足或非数组, -1 = 协议错误。
     int tryReadArrayHeaderSync(int arrayDepth, RedisReplyBudget budget, out int count) {
         count = 0;
-        if (!this.connected || this.inbuf == null) { return 0; }
+        if (!this.connected || this.inbuf.Length == 0) { return 0; }
         int available = this.intail - this.inhead;
         if (available < 4 || (this.inbuf[this.inhead] & 255) != 42) { return 0; }
         int window = available;
@@ -723,7 +732,7 @@ public partial class RedisClient {
     }
 
     async RedisReply readReply() {
-        RedisReplyBudget budget = this.replyBudget;
+        RedisReplyBudget? budget = this.replyBudget;
         if (budget == null) {
             budget = new RedisReplyBudget(this.maxReplyPayloadBytes, this.maxReplyNodes);
             this.replyBudget = budget;
@@ -740,8 +749,8 @@ public partial class RedisClient {
             }
         }
         int leafStatus = 0;
-        RedisReply fastLeaf = this.tryReadLeafSync(budget, out leafStatus);
-        if (leafStatus != 0) {
+        RedisReply? fastLeaf = this.tryReadLeafSync(budget, out leafStatus);
+        if (leafStatus != 0 && fastLeaf != null) {
             this.TrimReceiveBuffer();
             return fastLeaf;
         }
@@ -752,8 +761,8 @@ public partial class RedisClient {
 
     async RedisReply readReplyAtDepth(int arrayDepth, RedisReplyBudget budget) {
         int leafStatus = 0;
-        RedisReply fastLeaf = this.tryReadLeafSync(budget, out leafStatus);
-        if (leafStatus != 0) { return fastLeaf; }
+        RedisReply? fastLeaf = this.tryReadLeafSync(budget, out leafStatus);
+        if (leafStatus != 0 && fastLeaf != null) { return fastLeaf; }
         int fastArrCount = 0;
         int fastArrStatus = this.tryReadArrayHeaderSync(arrayDepth, budget, out fastArrCount);
         if (fastArrStatus == -1) { return this.protocolFailure(); }
@@ -765,19 +774,20 @@ public partial class RedisClient {
         if (fastArrStatus == 1) {
             RedisReply arr = new RedisReply();
             arr.kind = RedisReply.ARRAY;
-            arr.items = new List<RedisReply>(Math.Min(fastArrCount, 256));
+            List<RedisReply> items = new List<RedisReply>(Math.Min(fastArrCount, 256));
+            arr.items = items;
             for (int i = 0; i < fastArrCount; i = i + 1) {
                 int childStatus = 0;
-                RedisReply child = this.tryReadLeafSync(budget, out childStatus);
-                if (childStatus == 0) {
-                    child = await this.readReplyAtDepth(arrayDepth + 1, budget);
-                }
+                RedisReply? fastChild = this.tryReadLeafSync(budget, out childStatus);
+                RedisReply child = (childStatus != 0 && fastChild != null)
+                    ? fastChild
+                    : await this.readReplyAtDepth(arrayDepth + 1, budget);
                 if (!this.connected) { return child; }
-                arr.items.Add(child);
+                items.Add(child);
             }
             return arr;
         }
-        string line = await this.readLine(budget);
+        string? line = await this.readLine(budget);
         if (line == null) { return this.protocolFailure(); }
         if (line.Length == 0) {
             this.failProtocol("empty RESP line");
@@ -820,7 +830,7 @@ public partial class RedisClient {
                 this.failProtocol("RESP reply payload budget exceeded");
                 return this.protocolFailure();
             }
-            string data = null;
+            string? data = null;
             if (this.intail - this.inhead >= blen + 2) {
                 if (this.inbuf[this.inhead + blen] != 13 || this.inbuf[this.inhead + blen + 1] != 10) {
                     this.failProtocol("invalid bulk string trailer");
@@ -830,8 +840,8 @@ public partial class RedisClient {
                 this.inhead = this.inhead + blen + 2;
             } else {
                 data = await this.readBulk(blen);
-                if (data == null) { return this.protocolFailure(); }
             }
+            if (data == null) { return this.protocolFailure(); }
             r.kind = RedisReply.BULK;
             r.str = data;
             r.len = blen;
@@ -853,15 +863,16 @@ public partial class RedisClient {
                 return this.protocolFailure();
             }
             r.kind = RedisReply.ARRAY;
-            r.items = new List<RedisReply>(Math.Min(count, 256));
+            List<RedisReply> items = new List<RedisReply>(Math.Min(count, 256));
+            r.items = items;
             for (int i = 0; i < count; i = i + 1) {
                 int childStatus = 0;
-                RedisReply child = this.tryReadLeafSync(budget, out childStatus);
-                if (childStatus == 0) {
-                    child = await this.readReplyAtDepth(arrayDepth + 1, budget);
-                }
+                RedisReply? fastChild = this.tryReadLeafSync(budget, out childStatus);
+                RedisReply child = (childStatus != 0 && fastChild != null)
+                    ? fastChild
+                    : await this.readReplyAtDepth(arrayDepth + 1, budget);
                 if (!this.connected) { return child; }
-                r.items.Add(child);
+                items.Add(child);
             }
             return r;
         }
@@ -910,17 +921,17 @@ public partial class RedisClient {
         return true;
     }
 
-    static void appendRespArg(StringBuilder sb, string a) {
-        if (a == null) { a = ""; }
+    static void appendRespArg(StringBuilder sb, string? a) {
+        string val = a != null ? a : "";
         sb.Append("$");
-        sb.Append(a.Length);
+        sb.Append(val.Length);
         sb.Append("\r\n");
-        sb.Append(a);
+        sb.Append(val);
         sb.Append("\r\n");
     }
 
     StringBuilder borrowCmdSb() {
-        StringBuilder sb = this.cmdSb;
+        StringBuilder? sb = this.cmdSb;
         if (sb == null) {
             sb = new StringBuilder(128);
             this.cmdSb = sb;
@@ -941,7 +952,7 @@ public partial class RedisClient {
         return sb;
     }
 
-    StringBuilder buildRespFixed(int argc, string a0, string a1, string a2, string a3) {
+    StringBuilder buildRespFixed(int argc, string a0, string? a1, string? a2, string? a3) {
         StringBuilder sb = this.borrowCmdSb();
         sb.Append("*");
         sb.Append(argc);
@@ -956,7 +967,7 @@ public partial class RedisClient {
     // 同步非阻塞裸指针发送快路径：全发完成返回 len，遇 EAGAIN 返回已发前缀偏移，致命错误关闭连接并返回 -1。
     int trySendPtrSync(nint ptr, int len) {
         if (len <= 0) { return 0; }
-        TlsStream stream = this.tls;
+        TlsStream? stream = this.tls;
         if (stream != null) {
             long raw = stream.TrySendViewSyncRaw(new StringView(ptr, len));
             if (raw == (long)len) { return len; }
@@ -982,8 +993,9 @@ public partial class RedisClient {
     async int sendPtrRemainderAsync(nint ptr, int off, int len) {
         while (off < len) {
             int rem = len - off;
-            int sent = this.tls != null
-                ? await this.tls.SendViewAsync(new StringView(ptr + (nint)off, rem))
+            TlsStream? stream = this.tls;
+            int sent = stream != null
+                ? await stream.SendViewAsync(new StringView(ptr + (nint)off, rem))
                 : await Socket.SendPtrAsync(this.sock, ptr + (nint)off, rem);
             if (sent <= 0) {
                 this.Close();
@@ -1011,7 +1023,7 @@ public partial class RedisClient {
     }
 
     // 通知只观察命令，不能改变执行结果或覆盖原异常。计数不含参数或异常原文。
-    private void Notify(NoticeEventHandler notice, List<string> args, int byteCount, long start, Exception failure) {
+    private void Notify(NoticeEventHandler notice, List<string> args, int byteCount, long start, Exception? failure) {
         try {
             string summary = RedisClient.CommandSummary(args);
             if (byteCount >= 0) { summary = summary + " <bytes:" + Convert.ToString(byteCount) + ">"; }
@@ -1021,7 +1033,7 @@ public partial class RedisClient {
         }
     }
 
-    private void NotifyFixed(NoticeEventHandler notice, string a0, int argc, long start, Exception failure) {
+    private void NotifyFixed(NoticeEventHandler notice, string a0, int argc, long start, Exception? failure) {
         try {
             string summary = RedisClient.CommandSummaryFixed(a0, argc);
             notice(this, new NoticeEventArgs(summary, Environment.TickCount64 - start, failure));
@@ -1031,13 +1043,13 @@ public partial class RedisClient {
     }
 
     public async RedisReply CommandAsync(List<string> args) {
-        NoticeEventHandler notice = this.Notice;
+        NoticeEventHandler? notice = this.Notice;
         long start = notice != null ? Environment.TickCount64 : 0L;
-        RedisPool owner = this.pool;
-        Exception errEx = null;
+        RedisPool? owner = this.pool;
+        Exception? errEx = null;
         try {
             if (owner != null) {
-                RedisClient c = await owner.AcquireAsync();
+                RedisClient? c = await owner.AcquireAsync();
                 if (c == null) { return RedisClient.makeErrorReply("failed to acquire redis client from pool"); }
                 int savedPayload = c.maxReplyPayloadBytes;
                 int savedNodes = c.maxReplyNodes;
@@ -1095,14 +1107,14 @@ public partial class RedisClient {
         return r;
     }
 
-    async RedisReply CommandFixedAsync(int argc, string a0, string a1, string a2, string a3) {
-        NoticeEventHandler notice = this.Notice;
+    async RedisReply CommandFixedAsync(int argc, string a0, string? a1, string? a2, string? a3) {
+        NoticeEventHandler? notice = this.Notice;
         long start = notice != null ? Environment.TickCount64 : 0L;
-        RedisPool owner = this.pool;
-        Exception errEx = null;
+        RedisPool? owner = this.pool;
+        Exception? errEx = null;
         try {
             if (owner != null) {
-                RedisClient c = await owner.AcquireAsync();
+                RedisClient? c = await owner.AcquireAsync();
                 if (c == null) { return RedisClient.makeErrorReply("failed to acquire redis client from pool"); }
                 int savedPayload = c.maxReplyPayloadBytes;
                 int savedNodes = c.maxReplyNodes;
@@ -1133,7 +1145,7 @@ public partial class RedisClient {
         }
     }
 
-    async RedisReply CommandFixedInternalAsync(int argc, string a0, string a1, string a2, string a3) {
+    async RedisReply CommandFixedInternalAsync(int argc, string a0, string? a1, string? a2, string? a3) {
         if (!this.connected && this.protocolError.Length > 0) { return this.protocolFailure(); }
         if (!this.connected) {
             this.lastError = "connection closed";
@@ -1157,13 +1169,13 @@ public partial class RedisClient {
     }
 
     public async RedisReply CommandBytesAsync(List<string> prefixArgs, byte[] binaryArg) {
-        NoticeEventHandler notice = this.Notice;
+        NoticeEventHandler? notice = this.Notice;
         long start = notice != null ? Environment.TickCount64 : 0L;
-        RedisPool owner = this.pool;
-        Exception errEx = null;
+        RedisPool? owner = this.pool;
+        Exception? errEx = null;
         try {
             if (owner != null) {
-                RedisClient c = await owner.AcquireAsync();
+                RedisClient? c = await owner.AcquireAsync();
                 if (c == null) { return RedisClient.makeErrorReply("failed to acquire redis client from pool"); }
                 int savedPayload = c.maxReplyPayloadBytes;
                 int savedNodes = c.maxReplyNodes;
@@ -1211,7 +1223,7 @@ public partial class RedisClient {
             // 中小二进制载荷合并为单次写入，避免 3 次 send/TLS 记录与 Linux 延迟确认抖动。
             int total = hlen + blen + 2;
             int need = total + 1;
-            if (this.txBuf == null || this.txBuf.Length < need || (this.txBuf.Length > 65536 && need <= 4096)) {
+            if (this.txBuf.Length < need || (this.txBuf.Length > 65536 && need <= 4096)) {
                 this.txBuf = new byte[need < 512 ? 512 : need];
             }
             byte[] frame = this.txBuf;

@@ -368,7 +368,7 @@ public class TdsMessage {
     public static void ReadRow(TdsReader r, List<TdsColumn> cols, TdsResponse resp,
             bool nbc) {
         long nbcBits = 0L;
-        List<int> bitmap = null;
+        List<int>? bitmap = null;
         if (nbc) {
             int bytes = (cols.Count + 7) / 8;
             if (bytes <= 8) {

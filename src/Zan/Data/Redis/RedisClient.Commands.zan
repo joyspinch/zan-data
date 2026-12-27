@@ -72,7 +72,7 @@ public partial class RedisClient {
 
     public async byte[] GetBytesAsync(string key) {
         RedisReply r = await this.CommandAsync2("GET", key);
-        if (r.IsNil() || r.IsError()) { return null; }
+        if (r.IsNil() || r.IsError()) { return RedisClient.emptyBytes; }
         return r.AsBytes();
     }
 
@@ -405,7 +405,7 @@ public partial class RedisClient {
 
     public async byte[] HGetBytesAsync(string key, string field) {
         RedisReply r = await this.CommandAsync3("HGET", key, field);
-        if (r.IsNil() || r.IsError()) { return null; }
+        if (r.IsNil() || r.IsError()) { return RedisClient.emptyBytes; }
         return r.AsBytes();
     }
 

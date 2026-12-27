@@ -33,7 +33,7 @@ public class ExprSql {
     // 融合版 LIKE 模式转义与前后 % 包装：wrap 0=纯转义、1=StartsWith、2=EndsWith、3=Contains；
     // escCh 为转义字符（跨库路径用 '!' = 33，遗留 3 参 Build 保留 '\' = 92）；
     // escBracket 仅对 SQL Server 为 true（转义 '[' = 91，避免 Oracle ORA-01424 拒绝转义非通配符）。
-    internal static string EscapeLikeWrappedWith(string s, int wrap, int escCh, bool escBracket) {
+    internal static string? EscapeLikeWrappedWith(string? s, int wrap, int escCh, bool escBracket) {
         if (s == null) {
             if (wrap == 0) { return null; }
             if (wrap == 3) { return "%%"; }
@@ -82,12 +82,12 @@ public class ExprSql {
     }
 
     // 遗留 LIKE 模式转义（反斜杠，保留给旧测试兼容）。
-    public static string EscapeLike(string s) {
+    public static string? EscapeLike(string? s) {
         return ExprSql.EscapeLikeWrappedWith(s, 0, 92, false);
     }
 
     // 跨库通用 LIKE 模式转义（'!'，SQLite/MySQL/MariaDB/PG/SQL Server/Oracle/DM 全兼容）。
-    public static string EscapeLikeUniversal(string s) {
+    public static string? EscapeLikeUniversal(string? s) {
         return ExprSql.EscapeLikeWrappedWith(s, 0, 33, false);
     }
 
@@ -123,9 +123,9 @@ public class ExprSql {
     private const int MAX_VISITS = 65535;
 
     // 每次从原始字段名解析，避免覆写共享节点或把物理列名再次当作字段名。
-    private static string MemberName(Meta meta, string name) {
+    private static string MemberName(Meta? meta, string name) {
         if (meta == null || name == null || name.Length == 0 || name.Length > 128) { return name; }
-        Col col = Update.FindColByField(meta, name);
+        Col? col = Update.FindColByField(meta, name);
         if (col == null) { col = meta.Find(name); }
         return col == null ? null : col.Col;
     }
@@ -165,13 +165,13 @@ public class ExprSql {
         }
     }
 
-    private static int Measure(ExprNode n, int provider, bool useAlias, Meta meta) {
+    private static int Measure(ExprNode n, int provider, bool useAlias, Meta? meta) {
         int remaining = ExprSql.MAX_VISITS;
         return ExprSql.ValidateAndMeasure(n, 0, provider, useAlias, meta, ref remaining);
     }
 
     // 单遍校验并测量精确字节数（provider < 0 表示遗留未转义兼容模式；provider >= 0 表示跨库方言引号模式）。
-    private static int ValidateAndMeasure(ExprNode n, int depth, int provider, bool useAlias, Meta meta, ref int remaining) {
+    private static int ValidateAndMeasure(ExprNode n, int depth, int provider, bool useAlias, Meta? meta, ref int remaining) {
         if (n == null) { throw new NotSupportedException("SQL expression is missing a node"); }
         ExprSql.CheckVisit(depth, ref remaining);
         int kind = n.Kind;
@@ -272,7 +272,7 @@ public class ExprSql {
 
     // 零 ref/out 单遍快路径：-1 表示非法节点（交 Validate 抛原异常），-2 表示超出当前缓冲需精确测量重跑。
     private static int RenderFast(ExprNode n, byte[] buf, int cap, int pos, List<DbParam> items,
-                                  int depth, int provider, bool useAlias, Meta meta) {
+                                  int depth, int provider, bool useAlias, Meta? meta) {
         if (n == null || depth > ExprSql.MAX_DEPTH) { return -1; }
         int kind = n.Kind;
         if (kind == 2) {
@@ -552,7 +552,7 @@ public class ExprSql {
             buf[pos + 8] = 69; buf[pos + 9] = 83; buf[pos + 10] = 67; buf[pos + 11] = 65; buf[pos + 12] = 80; buf[pos + 13] = 69;
             buf[pos + 14] = 32; buf[pos + 15] = 39; buf[pos + 16] = (byte)escCh; buf[pos + 17] = 39;
             pos = pos + 18;
-            string pat = ExprSql.EscapeLikeWrappedWith(raw, wrap, escCh, provider == DbProvider.SqlServer);
+            string? pat = ExprSql.EscapeLikeWrappedWith(raw, wrap, escCh, provider == DbProvider.SqlServer);
             if (pat == null) { items.Add(new DbParam(DbParams.KindNull, "", 0L, 0.0)); }
             else { items.Add(new DbParam(DbParams.KindText, pat, 0L, 0.0)); }
             return pos;
@@ -572,7 +572,7 @@ public class ExprSql {
     }
 
     // 只在成功后交付 SQL。试写失败时先撤销本次参数，再做精确测量或报告错误。
-    internal static string Render(ExprNode n, DbParams ps, int provider, bool useAlias, Meta meta) {
+    internal static string Render(ExprNode n, DbParams ps, int provider, bool useAlias, Meta? meta) {
         if (ps == null) { throw new ArgumentNullException("ps"); }
         List<DbParam> items = ps.items;
         int savedParams = items.Count;

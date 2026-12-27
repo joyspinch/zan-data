@@ -19,19 +19,21 @@ public partial class SelectQuery<T> {
     }
 
     bool GroupMatches(List<object> group) {
-        if (this.havingPredicate == null) { return true; }
+        Func<T, bool>? havingFn = this.havingPredicate;
+        if (havingFn == null) { return true; }
         if (group == null || group.Count == 0) { return false; }
         List<object> previous = OrmAggContext.current;
         OrmAggContext.current = group;
-        try { return this.havingPredicate((T)group[0]); }
+        try { return havingFn((T)group[0]); }
         finally { OrmAggContext.current = previous; }
     }
 
     long GroupSortKey(List<object> group) {
-        if (this.orderByLongFn == null || group == null || group.Count == 0) { return 0L; }
+        Func<T, long>? orderFn = this.orderByLongFn;
+        if (orderFn == null || group == null || group.Count == 0) { return 0L; }
         List<object> previous = OrmAggContext.current;
         OrmAggContext.current = group;
-        try { return this.orderByLongFn((T)group[0]); }
+        try { return orderFn((T)group[0]); }
         finally { OrmAggContext.current = previous; }
     }
 
@@ -81,14 +83,16 @@ public partial class SelectQuery<T> {
             return page;
         }
         List<List<object>> buckets = groups.Buckets;
-        int[] order = null;
+        int[] order = new int[0];
+        bool hasOrder = false;
         if (this.orderByLongFn != null && buckets.Count > 1) {
             order = this.GroupOrder(buckets);
+            hasOrder = true;
         }
         int remaining = this.inner.offN > 0 ? this.inner.offN : 0;
         int limit = this.inner.limN;
         for (int i = 0; i < buckets.Count && (countAll || limit < 0 || page.Count < limit); i = i + 1) {
-            List<object> group = buckets[order == null ? i : order[i]];
+            List<object> group = buckets[hasOrder ? order[i] : i];
             if (!this.GroupMatches(group)) { continue; }
             total = total + 1;
             if (remaining > 0) { remaining = remaining - 1; }
@@ -110,8 +114,10 @@ public partial class SelectQuery<T> {
         if (selector == null || this.inner.limN == 0) { return result; }
         QueryWindow<T> window = this.ProjectionWindow();
         this.Scan(this.GroupInput(), window);
+        QueryGroups<T>? groups = window.Groups;
+        if (groups == null) { return result; }
         int total = 0;
-        List<List<object>> page = this.PageGroups(window.Groups, false, out total);
+        List<List<object>> page = this.PageGroups(groups, false, out total);
         if (this.HasIncludes() && page.Count > 0) {
             this.PopulateNavigationsBatch(this.Representatives(page));
         }
@@ -126,8 +132,10 @@ public partial class SelectQuery<T> {
         if (selector == null || this.inner.limN == 0) { return result; }
         QueryWindow<T> window = this.ProjectionWindow();
         await this.ScanAsync(this.GroupInput(), window);
+        QueryGroups<T>? groups = window.Groups;
+        if (groups == null) { return result; }
         int total = 0;
-        List<List<object>> page = this.PageGroups(window.Groups, false, out total);
+        List<List<object>> page = this.PageGroups(groups, false, out total);
         if (this.HasIncludes() && page.Count > 0) {
             await this.PopulateNavigationsBatchAsync(this.Representatives(page));
         }
@@ -164,50 +172,57 @@ public partial class SelectQuery<T> {
 
 // 单次查询独占。只求组数时按键去重，不保留行或分配每组的成员列表。
 internal class QueryGroups<T> {
-    private Func<T, string> selector;
-    private HashSet<string> distinct;
-    private Dictionary<string, List<object>> members;
+    private Func<T, string>? selector;
+    private HashSet<string>? distinct = null;
+    private Dictionary<string, List<object>>? members = null;
     private bool fieldKey;
-    private bool sawNull;
-    private List<object> nullGroup;
-    public List<List<object>> Buckets;
-    public List<object> Single;
+    private bool sawNull = false;
+    private List<object>? nullGroup = null;
+    public List<List<object>> Buckets = new List<List<object>>(0);
+    public List<object> Single = new List<object>(0);
     public bool KeysOnly;
 
-    public QueryGroups(Func<T, string> selector, bool keysOnly, bool fieldKey) {
+    public QueryGroups(Func<T, string>? selector, bool keysOnly, bool fieldKey) {
         this.selector = selector;
         this.KeysOnly = keysOnly;
         this.fieldKey = fieldKey;
         if (keysOnly) { this.distinct = new HashSet<string>(); }
-        else if (selector == null) { this.Single = new List<object>(); }
-        else {
-            this.Buckets = new List<List<object>>();
+        else if (selector != null) {
             this.members = new Dictionary<string, List<object>>();
         }
     }
 
     // 去重模式只把每组的第一行交给分页窗口。聚合模式在扫描结束后处理完整分组。
     public bool AcceptFirst(T item) {
-        if (this.selector == null) { this.Single.Add((object)item); return false; }
-        string key = this.selector(item);
+        Func<T, string>? sel = this.selector;
+        if (sel == null) { this.Single.Add((object)item); return false; }
+        string key = sel(item);
         // 直接字段保留 SQL NULL 独立分组。自定义键沿用原有的 null 与空串合并约定。
         if (key == null && this.fieldKey) {
             bool first = !this.sawNull;
             this.sawNull = true;
             if (this.KeysOnly) { return first; }
-            if (first) {
-                this.nullGroup = new List<object>();
-                this.Buckets.Add(this.nullGroup);
+            List<object>? ng = this.nullGroup;
+            if (first || ng == null) {
+                ng = new List<object>();
+                this.nullGroup = ng;
+                this.Buckets.Add(ng);
             }
-            this.nullGroup.Add((object)item);
+            ng.Add((object)item);
             return false;
         }
         if (key == null) { key = ""; }
-        if (this.distinct != null) { return this.distinct.Add(key); }
-        List<object> list = null;
-        if (!this.members.TryGetValue(key, out list)) {
+        HashSet<string>? dist = this.distinct;
+        if (dist != null) { return dist.Add(key); }
+        Dictionary<string, List<object>>? mem = this.members;
+        if (mem == null) {
+            mem = new Dictionary<string, List<object>>();
+            this.members = mem;
+        }
+        List<object> list = new List<object>(0);
+        if (!mem.TryGetValue(key, out list)) {
             list = new List<object>();
-            this.members[key] = list;
+            mem[key] = list;
             this.Buckets.Add(list);
         }
         list.Add((object)item);
@@ -219,9 +234,9 @@ internal class QueryGroups<T> {
 // countAll 允许页满后继续统计，take 为 0 时只计数，不保存实体。
 internal class QueryWindow<T> {
     public List<T> Items;
-    public int Total;
-    public QueryGroups<T> Groups;
-    public Action<T> Consume;
+    public int Total = 0;
+    public QueryGroups<T>? Groups = null;
+    public Action<T>? Consume = null;
     private int skip;
     private int take;
     private bool countAll;
@@ -235,15 +250,18 @@ internal class QueryWindow<T> {
     }
 
     public bool NeedsRow() {
-        if (this.Groups != null && !this.Groups.KeysOnly) { return true; }
+        QueryGroups<T>? groups = this.Groups;
+        if (groups != null && !groups.KeysOnly) { return true; }
         return this.countAll || this.take < 0 || this.Items.Count < this.take;
     }
 
     public void Accept(T item) {
-        if (this.Groups != null && !this.Groups.AcceptFirst(item)) { return; }
+        QueryGroups<T>? groups = this.Groups;
+        if (groups != null && !groups.AcceptFirst(item)) { return; }
         if (this.Total == 2147483647) { throw new OverflowException("ORM row count exceeds Int32"); }
         this.Total = this.Total + 1;
-        if (this.Consume != null) { this.Consume(item); return; }
+        Action<T>? consume = this.Consume;
+        if (consume != null) { consume(item); return; }
         if (this.Total <= this.skip || (this.take >= 0 && this.Items.Count >= this.take)) { return; }
         this.Items.Add(item);
     }

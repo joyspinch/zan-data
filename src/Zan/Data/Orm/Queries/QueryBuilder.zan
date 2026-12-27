@@ -16,8 +16,8 @@ public class QueryBuilder {
     public List<SetClause> sets;
     public bool distinct;
 
-    private StringBuilder whereBuf;
-    private StringBuilder joinBuf;
+    private StringBuilder? whereBuf;
+    private StringBuilder? joinBuf;
 
     public DbParams whereParams;
 
@@ -39,28 +39,32 @@ public class QueryBuilder {
     }
 
     private StringBuilder EnsureWhereBuf() {
-        if (this.whereBuf == null) {
-            this.whereBuf = new StringBuilder();
-            if (this.whereClause.Length > 0) { this.whereBuf.Append(this.whereClause); }
-        }
-        return this.whereBuf;
+        StringBuilder? wb = this.whereBuf;
+        if (wb != null) { return wb; }
+        StringBuilder created = new StringBuilder();
+        if (this.whereClause.Length > 0) { created.Append(this.whereClause); }
+        this.whereBuf = created;
+        return created;
     }
 
     private StringBuilder EnsureJoinBuf() {
-        if (this.joinBuf == null) {
-            this.joinBuf = new StringBuilder();
-            if (this.joinClause.Length > 0) { this.joinBuf.Append(this.joinClause); }
-        }
-        return this.joinBuf;
+        StringBuilder? jb = this.joinBuf;
+        if (jb != null) { return jb; }
+        StringBuilder created = new StringBuilder();
+        if (this.joinClause.Length > 0) { created.Append(this.joinClause); }
+        this.joinBuf = created;
+        return created;
     }
 
     private string MaterializeWhere() {
-        if (this.whereBuf != null) { return this.whereBuf.ToString(); }
+        StringBuilder? wb = this.whereBuf;
+        if (wb != null) { return wb.ToString(); }
         return this.whereClause;
     }
 
     private string MaterializeJoin() {
-        if (this.joinBuf != null) { return this.joinBuf.ToString(); }
+        StringBuilder? jb = this.joinBuf;
+        if (jb != null) { return jb.ToString(); }
         return this.joinClause;
     }
 
@@ -493,8 +497,8 @@ public class QueryBuilder {
     public QueryBuilder WhereNotLike(string column, string pattern) { return this.AppendCmpStr(column, " NOT LIKE ?", pattern); }
 
     private QueryBuilder AppendEscapedLike(string column, string val, int wrap) {
-        string pat = ExprSql.EscapeLikeWrappedWith(val != null ? val : "", wrap, 33, this.dialect == SqlDialect.SqlServer);
-        return this.AppendCmpStr(column, " LIKE ? ESCAPE '!'", pat);
+        string? pat = ExprSql.EscapeLikeWrappedWith(val != null ? val : "", wrap, 33, this.dialect == SqlDialect.SqlServer);
+        return this.AppendCmpStr(column, " LIKE ? ESCAPE '!'", pat != null ? pat : "%");
     }
 
     public QueryBuilder WhereContains(string column, string val) { return this.AppendEscapedLike(column, val, 3); }
@@ -507,7 +511,8 @@ public class QueryBuilder {
         for (int i = 0; i < n; i = i + 1) {
             QueryBuilder.RequireIdent(columns[i]);
         }
-        string pat = ExprSql.EscapeLikeWrappedWith(val != null ? val : "", 3, 33, this.dialect == SqlDialect.SqlServer);
+        string? pat = ExprSql.EscapeLikeWrappedWith(val != null ? val : "", 3, 33, this.dialect == SqlDialect.SqlServer);
+        string safePat = pat != null ? pat : "%%";
         StringBuilder wb = this.EnsureWhereBuf();
         if (wb.Length > 0) { wb.Append(" AND "); }
         wb.Append("(");
@@ -515,7 +520,7 @@ public class QueryBuilder {
             if (i > 0) { wb.Append(" OR "); }
             this.AppendQuotedIdentTo(wb, columns[i]);
             wb.Append(" LIKE ? ESCAPE '!'");
-            this.whereParams.Add(pat);
+            this.whereParams.Add(safePat);
         }
         wb.Append(")");
         return this;

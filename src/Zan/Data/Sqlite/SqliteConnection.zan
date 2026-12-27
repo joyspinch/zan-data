@@ -773,8 +773,8 @@ public partial class SqliteConnection : IDbConnection, IReaderExecutor, IPoolSes
     // 在锁内交接所有权。空闲语句由 Close 销毁，在途语句仍由各自的 finally 释放。
     // close_v2 使 SQLite 延迟到最后一个语句归还时再回收连接。
     public void Close() {
-        Dict<string, nint> oldCache = null;
-        Dict<string, bool> oldBusy = null;
+        Dict<string, nint>? oldCache = null;
+        Dict<string, bool>? oldBusy = null;
         nint h = 0;
         lock (this.syncLock) {
             oldCache = this.stmtCache;

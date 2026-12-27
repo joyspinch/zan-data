@@ -6,9 +6,9 @@ namespace Zan.Data.Redis;
 public class NoticeEventArgs {
     public string Log;
     public long ElapsedMs;
-    public Exception Exception;
+    public Exception? Exception;
 
-    public NoticeEventArgs(string log, long elapsedMs, Exception ex) {
+    public NoticeEventArgs(string log, long elapsedMs, Exception? ex) {
         this.Log = log;
         this.ElapsedMs = elapsedMs;
         this.Exception = ex;

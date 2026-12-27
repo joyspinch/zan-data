@@ -12,7 +12,7 @@ public class Meta {
     public TypeInfo Type;
     public List<Col> Cols;
     public List<Nav> Navs;
-    private Meta[] navigationTargets;
+    private Dictionary<int, Meta>? navigationTargets = null;
     public List<Index> Idx;
     public Dict<string, Col> byCol;
     public string selList;
@@ -22,9 +22,12 @@ public class Meta {
     private string quotedTableMySql;
     private string quotedTableMsSql;
     public int PkColumnCount;
-    public Col SinglePkCol;
-    private Col lastPkCol;
-    internal Col IdentCol;
+    internal static string[] emptyStrings = new string[0];
+    internal static int[] emptyInts = new int[0];
+
+    public Col? SinglePkCol;
+    private Col? lastPkCol;
+    internal Col? IdentCol;
     internal string[] ColNames;
     internal string[] FieldNames;
     internal int[] FieldIdxs;
@@ -35,9 +38,9 @@ public class Meta {
     private string insertOneSqlStd;
     private string insertOneSqlMySql;
     private string insertOneSqlMsSql;
-    public Col SoftDeleteCol;
-    public Col CreateAtCol;
-    public Col UpdateAtCol;
+    public Col? SoftDeleteCol;
+    public Col? CreateAtCol;
+    public Col? UpdateAtCol;
     public bool frozen;
 
     public Meta(string entity, string table) {
@@ -57,13 +60,13 @@ public class Meta {
         this.SinglePkCol = null;
         this.lastPkCol = null;
         this.IdentCol = null;
-        this.ColNames = null;
-        this.FieldNames = null;
-        this.FieldIdxs = null;
-        this.TyCodes = null;
+        this.ColNames = Meta.emptyStrings;
+        this.FieldNames = Meta.emptyStrings;
+        this.FieldIdxs = Meta.emptyInts;
+        this.TyCodes = Meta.emptyInts;
         this.AllFieldsIndexed = false;
-        this.NonIdentColNames = null;
-        this.NonIdentColKinds = null;
+        this.NonIdentColNames = Meta.emptyStrings;
+        this.NonIdentColKinds = Meta.emptyInts;
         this.insertOneSqlStd = "";
         this.insertOneSqlMySql = "";
         this.insertOneSqlMsSql = "";
@@ -81,16 +84,16 @@ public class Meta {
     // 基于原生运行时反射自动提取实体类型的元数据（表名、字段、类型与主键）。
     // 全局泛型单例缓存：进程启动后每类型仅构建并封存一次，高并发与高频查询 O(1) 零分配。
     public static Meta For<T>() {
-        Meta cached = MetaCache<T>.Meta;
+        Meta? cached = MetaCache<T>.Meta;
         if (cached != null) {
             return cached;
         }
         lock (Meta.cacheLock) {
-            cached = MetaCache<T>.Meta;
-            if (cached != null) { return cached; }
-            cached = Meta.BuildFor<T>();
-            MetaCache<T>.Meta = cached;
-            return cached;
+            Meta? existing = MetaCache<T>.Meta;
+            if (existing != null) { return existing; }
+            Meta built = Meta.BuildFor<T>();
+            MetaCache<T>.Meta = built;
+            return built;
         }
     }
 
@@ -123,13 +126,18 @@ public class Meta {
     internal Meta NavigationTarget(int field, TypeInfo type) {
         if (!this.frozen || this.Type.Name.Length == 0) { return Meta.ReadFields(type); }
         lock (Meta.cacheLock) {
-            if (this.navigationTargets == null) { this.navigationTargets = new Meta[this.Type.FieldCount]; }
-            Meta target = this.navigationTargets[field];
-            if (target == null) {
-                target = Meta.ReadFields(type);
-                this.navigationTargets[field] = target;
+            Dictionary<int, Meta>? targets = this.navigationTargets;
+            if (targets == null) {
+                targets = new Dictionary<int, Meta>();
+                this.navigationTargets = targets;
             }
-            return target;
+            Meta existing = this;
+            if (targets.TryGetValue(field, out existing)) {
+                return existing;
+            }
+            Meta built = Meta.ReadFields(type);
+            targets[field] = built;
+            return built;
         }
     }
 
@@ -264,8 +272,8 @@ public class Meta {
         this.TyCodes = new int[colN];
         bool allIndexed = true;
         int pkCount = 0;
-        Col lastPk = null;
-        Col identCol = null;
+        Col? lastPk = null;
+        Col? identCol = null;
         int nonIdentN = 0;
         for (int i = 0; i < colN; i = i + 1) {
             Col c = this.Cols[i];
@@ -308,11 +316,11 @@ public class Meta {
             this.insertOneSqlMySql = this.BuildInsertOneSql(DbProvider.MySQL, this.quotedTableMySql, niNames);
             this.insertOneSqlMsSql = this.BuildInsertOneSql(DbProvider.SqlServer, this.quotedTableMsSql, niNames);
         }
-        Col sd = this.Find("is_delete");
+        Col? sd = this.Find("is_delete");
         this.SoftDeleteCol = (sd != null && sd.Kind == 0) ? sd : null;
-        Col ca = this.Find("create_at");
+        Col? ca = this.Find("create_at");
         this.CreateAtCol = (ca != null && ca.Kind == 0 && !ca.IsPk) ? ca : null;
-        Col ua = this.Find("update_at");
+        Col? ua = this.Find("update_at");
         this.UpdateAtCol = (ua != null && ua.Kind == 0 && !ua.IsPk) ? ua : null;
         this.frozen = true;
         return this;
@@ -337,27 +345,30 @@ public class Meta {
 
     public void StampCreateObject(object obj, long unixSec) {
         if (obj == null) { return; }
-        if (this.CreateAtCol == null && this.UpdateAtCol == null) { return; }
+        Col? createCol = this.CreateAtCol;
+        Col? updateCol = this.UpdateAtCol;
+        if (createCol == null && updateCol == null) { return; }
         TypeInfo ti = this.Type;
-        if (this.CreateAtCol != null && Meta.ReadIntColObject(obj, ti, this.CreateAtCol) == 0L) {
-            Meta.WriteIntColObject(obj, ti, this.CreateAtCol, unixSec);
+        if (createCol != null && Meta.ReadIntColObject(obj, ti, createCol) == 0L) {
+            Meta.WriteIntColObject(obj, ti, createCol, unixSec);
         }
-        if (this.UpdateAtCol != null && Meta.ReadIntColObject(obj, ti, this.UpdateAtCol) == 0L) {
-            Meta.WriteIntColObject(obj, ti, this.UpdateAtCol, unixSec);
+        if (updateCol != null && Meta.ReadIntColObject(obj, ti, updateCol) == 0L) {
+            Meta.WriteIntColObject(obj, ti, updateCol, unixSec);
         }
     }
 
     public void StampUpdateObject(object obj, long unixSec) {
-        if (obj == null || this.UpdateAtCol == null) { return; }
+        Col? updateCol = this.UpdateAtCol;
+        if (obj == null || updateCol == null) { return; }
         TypeInfo ti = this.Type;
-        if (Meta.ReadIntColObject(obj, ti, this.UpdateAtCol) == 0L) {
-            Meta.WriteIntColObject(obj, ti, this.UpdateAtCol, unixSec);
+        if (Meta.ReadIntColObject(obj, ti, updateCol) == 0L) {
+            Meta.WriteIntColObject(obj, ti, updateCol, unixSec);
         }
     }
 
     public void BackfillIdentityObject(object obj, long idVal) {
-        if (obj == null || idVal <= 0L || this.SinglePkCol == null) { return; }
-        Col pk = this.SinglePkCol;
+        Col? pk = this.SinglePkCol;
+        if (obj == null || idVal <= 0L || pk == null) { return; }
         if (!pk.IsIdent || pk.Kind != 0) { return; }
         TypeInfo ti = this.Type;
         if (Meta.ReadIntColObject(obj, ti, pk) <= 0L) {
@@ -375,8 +386,8 @@ public class Meta {
         isStringPk = false;
         intPk = 0L;
         strPk = "";
-        if (obj == null || this.SinglePkCol == null) { return false; }
-        Col pk = this.SinglePkCol;
+        Col? pk = this.SinglePkCol;
+        if (obj == null || pk == null) { return false; }
         if (pk.Kind == 0) {
             intPk = Meta.ReadIntColObject(obj, this.Type, pk);
             return true;
@@ -433,7 +444,7 @@ public class Meta {
     }
 
     // 列描述，不存在时为 null。
-    public Col Find(string c) {
+    public Col? Find(string? c) {
         if (c == null) { return null; }
         Col v;
         if (this.byCol.TryGetValue(c, out v)) { return v; }
@@ -441,11 +452,11 @@ public class Meta {
     }
 
     // 列是否属于本实体。
-    public bool Has(string c) { return this.Find(c) != null; }
+    public bool Has(string? c) { return this.Find(c) != null; }
 
     // 列的声明类型（DbParams.Kind*），不存在时 KindNull。
-    public int KindOf(string c) {
-        Col f = this.Find(c);
+    public int KindOf(string? c) {
+        Col? f = this.Find(c);
         if (f == null) { return DbParams.KindNull; }
         return f.PKind();
     }
@@ -514,9 +525,9 @@ public class Meta {
 
     // UPDATE ... WHERE 用的定位列：最后一个主键列，
     // 没有主键时为 null（与实体链的既有语义一致）。
-    public Col PkCol() {
+    public Col? PkCol() {
         if (this.frozen) { return this.lastPkCol; }
-        Col pk = null;
+        Col? pk = null;
         for (int i = 0; i < this.Cols.Count; i = i + 1) {
             if (this.Cols[i].IsPk) { pk = this.Cols[i]; }
         }
@@ -542,5 +553,5 @@ public class Meta {
 }
 
 internal class MetaCache<T> {
-    public static Meta Meta = null;
+    public static Meta? Meta = null;
 }

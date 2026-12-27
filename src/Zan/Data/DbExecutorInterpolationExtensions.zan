@@ -27,37 +27,37 @@ public static class DbExecutorInterpolationExtensions {
     }
 
     public static DbResult Query(this IDbExecutor db, SqlInterpolation sql) {
-        DbParams prms = null;
+        DbParams prms;
         string text = DbExecutorInterpolationExtensions.BuildParameterized(sql, out prms);
         return db.Query(text, prms);
     }
 
     public static int Execute(this IDbExecutor db, SqlInterpolation sql) {
-        DbParams prms = null;
+        DbParams prms;
         string text = DbExecutorInterpolationExtensions.BuildParameterized(sql, out prms);
         return db.Execute(text, prms);
     }
 
     public static string ExecuteScalar(this IDbExecutor db, SqlInterpolation sql) {
-        DbParams prms = null;
+        DbParams prms;
         string text = DbExecutorInterpolationExtensions.BuildParameterized(sql, out prms);
         return db.ExecuteScalar(text, prms);
     }
 
     public static async DbResult QueryAsync(this IDbExecutor db, SqlInterpolation sql) {
-        DbParams prms = null;
+        DbParams prms;
         string text = DbExecutorInterpolationExtensions.BuildParameterized(sql, out prms);
         return await db.QueryAsync(text, prms);
     }
 
     public static async int ExecuteAsync(this IDbExecutor db, SqlInterpolation sql) {
-        DbParams prms = null;
+        DbParams prms;
         string text = DbExecutorInterpolationExtensions.BuildParameterized(sql, out prms);
         return await db.ExecuteAsync(text, prms);
     }
 
     public static async string ExecuteScalarAsync(this IDbExecutor db, SqlInterpolation sql) {
-        DbParams prms = null;
+        DbParams prms;
         string text = DbExecutorInterpolationExtensions.BuildParameterized(sql, out prms);
         return await db.ExecuteScalarAsync(text, prms);
     }

@@ -14,29 +14,29 @@ public partial class RedisPool : IDisposable {
     PoolCore<object> core;
 
     // 对象序列化委托（例如 obj => Json.Serialize(obj)）。
-    public RedisSerializer Serialize;
+    public RedisSerializer? Serialize;
 
     // 对象反序列化委托（例如 (json, type) => Json.Deserialize(json, type)）。
-    public RedisDeserializer Deserialize;
+    public RedisDeserializer? Deserialize;
 
     // 命令执行日志与审计通知事件（FreeRedis Notice 规范）。
-    public NoticeEventHandler Notice;
+    public NoticeEventHandler? Notice;
 
-    public RedisSerializer GetSerializer() { return this.Serialize; }
-    public RedisDeserializer GetDeserializer() { return this.Deserialize; }
+    public RedisSerializer? GetSerializer() { return this.Serialize; }
+    public RedisDeserializer? GetDeserializer() { return this.Deserialize; }
 
     // 通过连接字符串构造连接池（FreeRedis 规范）。
     public RedisPool(string connectionString) : this(RedisOptions.Parse(connectionString)) {
     }
 
     // 通过配置项构造连接池。
-    public RedisPool(RedisOptions options) {
-        if (options == null) { options = new RedisOptions(); }
-        this.options = options;
-        this.host = options.host;
-        this.port = options.port;
-        this.connectTimeoutMs = options.connectTimeoutMs;
-        int size = options.poolSize > 0 ? options.poolSize : 10;
+    public RedisPool(RedisOptions? options) {
+        RedisOptions opts = options != null ? options : new RedisOptions();
+        this.options = opts;
+        this.host = opts.host;
+        this.port = opts.port;
+        this.connectTimeoutMs = opts.connectTimeoutMs;
+        int size = opts.poolSize > 0 ? opts.poolSize : 10;
         this.core = new PoolCore<object>(size);
     }
 
@@ -58,8 +58,8 @@ public partial class RedisPool : IDisposable {
     }
 
     // 新建一个客户端并用 PING 验证可用性（含自动认证与库切换）。
-    async RedisClient OpenOne() {
-        RedisClient client = null;
+    async RedisClient? OpenOne() {
+        RedisClient? client = null;
         if (this.options != null && this.options.ssl) {
             client = await RedisClient.ConnectSecureAsync(
                 this.host, this.port, this.connectTimeoutMs);
@@ -117,7 +117,7 @@ public partial class RedisPool : IDisposable {
         }
     }
 
-    private string lastError;
+    private string lastError = "";
 
     public string LastError() {
         return this.lastError == null ? "" : this.lastError;
@@ -131,9 +131,9 @@ public partial class RedisPool : IDisposable {
         this.lastError = this.host + ":" + Convert.ToString(this.port) + " " + detail;
     }
 
-    async object OpenOneBoxed() {
-        RedisClient c = await this.OpenOne();
-        return (object)c;
+    async object? OpenOneBoxed() {
+        RedisClient? c = await this.OpenOne();
+        return (object?)c;
     }
 
     static bool IsUsableBoxed(object obj) {
@@ -144,31 +144,31 @@ public partial class RedisPool : IDisposable {
         RedisPool.CloseConnection(obj as RedisClient);
     }
 
-    void ReportOpenFailureBoxed(object obj, Exception error) {
+    void ReportOpenFailureBoxed(object? obj, Exception? error) {
         this.ReportOpenFailure(obj as RedisClient, error);
     }
 
     // 借出一个客户端（空闲命中走同步快路径，免去实例委托分配与内层协程帧）。
-    public async RedisClient AcquireAsync() {
-        object fast = this.core.TryAcquireIdle(RedisPool.IsUsableBoxed, RedisPool.CloseConnectionBoxed);
+    public async RedisClient? AcquireAsync() {
+        object? fast = this.core.TryAcquireIdle(RedisPool.IsUsableBoxed, RedisPool.CloseConnectionBoxed);
         if (fast != null) { return fast as RedisClient; }
         PoolOpenAsync<object> open = this.OpenOneBoxed;
         Predicate<object> connected = RedisPool.IsUsableBoxed;
         Action<object> close = RedisPool.CloseConnectionBoxed;
         PoolOpenFailure<object> failed = this.ReportOpenFailureBoxed;
-        object raw = await this.core.AcquireAsync(open, connected, close, failed);
+        object? raw = await this.core.AcquireAsync(open, connected, close, failed);
         return raw as RedisClient;
     }
 
-    static bool IsUsable(RedisClient c) { return c != null && !c.IsPoolFacade() && c.IsConnected(); }
-    static void CloseConnection(RedisClient c) { if (c != null) { c.Close(); } }
+    static bool IsUsable(RedisClient? c) { return c != null && !c.IsPoolFacade() && c.IsConnected(); }
+    static void CloseConnection(RedisClient? c) { if (c != null) { c.Close(); } }
 
-    void ReportOpenFailure(RedisClient c, Exception error) {
+    void ReportOpenFailure(RedisClient? c, Exception? error) {
         if (error != null) { this.WriteOpenError("open error: " + error.Message); }
     }
 
     // 归还一个客户端（健康连接单锁 Pool 直还，替代 3 次独立加锁）。
-    public void Release(RedisClient client) {
+    public void Release(RedisClient? client) {
         if (client == null || client.IsPoolFacade()) { return; }
         if (client.IsConnected()) {
             if (!this.core.Pool((object)client)) { client.Close(); }
@@ -198,7 +198,7 @@ public partial class RedisPool : IDisposable {
     // FreeRedis 风格高阶透明调用：自动借还连接执行命令
 
     public async RedisReply CommandAsync(string a0) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) {
             RedisReply err = new RedisReply();
             err.kind = RedisReply.ERROR;
@@ -209,7 +209,7 @@ public partial class RedisPool : IDisposable {
     }
 
     public async RedisReply CommandAsync(string a0, string a1) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) {
             RedisReply err = new RedisReply();
             err.kind = RedisReply.ERROR;
@@ -220,7 +220,7 @@ public partial class RedisPool : IDisposable {
     }
 
     public async RedisReply CommandAsync(string a0, string a1, string a2) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) {
             RedisReply err = new RedisReply();
             err.kind = RedisReply.ERROR;
@@ -231,7 +231,7 @@ public partial class RedisPool : IDisposable {
     }
 
     public async RedisReply CommandAsync(string a0, string a1, string a2, string a3) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) {
             RedisReply err = new RedisReply();
             err.kind = RedisReply.ERROR;
@@ -242,19 +242,19 @@ public partial class RedisPool : IDisposable {
     }
 
     public async T GetJsonAsync<T>(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return default(T); }
         try { return await c.GetJsonAsync<T>(key); } finally { this.Release(c); }
     }
 
     public async bool SetJsonAsync<T>(string key, T val, int expireSeconds = 0) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetJsonAsync<T>(key, val, expireSeconds); } finally { this.Release(c); }
     }
 
     public async RedisReply CommandAsync(List<string> args) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) {
             RedisReply err = new RedisReply();
             err.kind = RedisReply.ERROR;
@@ -269,7 +269,7 @@ public partial class RedisPool : IDisposable {
     }
 
     public async RedisReply CommandBytesAsync(List<string> prefixArgs, byte[] binaryArg) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) {
             RedisReply err = new RedisReply();
             err.kind = RedisReply.ERROR;
@@ -284,356 +284,361 @@ public partial class RedisPool : IDisposable {
     }
 
     public async bool PingAsync() {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.PingAsync(); } finally { this.Release(c); }
     }
 
     public async string EchoAsync(string message) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return ""; }
         try { return await c.EchoAsync(message); } finally { this.Release(c); }
     }
 
     // 字符串
     public async string GetAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return ""; }
         try { return await c.GetAsync(key); } finally { this.Release(c); }
     }
 
     // GET key 并自动反序列化为对象类型 T。键不存在或反序列化失败返回 null/default。
     public async T GetObjectAsync<T>(string key) {
-        RedisClient c = await this.AcquireAsync();
-        if (c == null) { return (T)(object)null; }
+        RedisClient? c = await this.AcquireAsync();
+        if (c == null) { return default(T); }
         try { return await c.GetObjectAsync<T>(key); } finally { this.Release(c); }
     }
 
     // GET key 并自动反序列化为 T（cli.Get<T> 规范）。
     public async T GetAsync<T>(string key) {
-        RedisClient c = await this.AcquireAsync();
-        if (c == null) { return (T)(object)null; }
+        RedisClient? c = await this.AcquireAsync();
+        if (c == null) { return default(T); }
         try { return await c.GetObjectAsync<T>(key); } finally { this.Release(c); }
     }
 
     public async byte[] GetBytesAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
-        if (c == null) { return null; }
+        RedisClient? c = await this.AcquireAsync();
+        if (c == null) { return RedisClient.emptyBytes; }
         try { return await c.GetBytesAsync(key); } finally { this.Release(c); }
     }
 
     public async RedisReply GetReplyAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
-        if (c == null) { return null; }
+        RedisClient? c = await this.AcquireAsync();
+        if (c == null) {
+            RedisReply err = new RedisReply();
+            err.kind = RedisReply.ERROR;
+            err.str = "failed to acquire redis client from pool";
+            return err;
+        }
         try { return await c.GetReplyAsync(key); } finally { this.Release(c); }
     }
 
     public async string GetSetAsync(string key, string val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return ""; }
         try { return await c.GetSetAsync(key, val); } finally { this.Release(c); }
     }
 
     public async bool SetAsync(string key, string val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetAsync(key, val); } finally { this.Release(c); }
     }
 
     // SET key value 将对象序列化后存入 Redis。成功返回 true。
     public async bool SetAsync<T>(string key, T val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetAsync<T>(key, val); } finally { this.Release(c); }
     }
 
     public async bool SetAsync(string key, string val, int expireSeconds) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetAsync(key, val, expireSeconds); } finally { this.Release(c); }
     }
 
     // SET key value EX seconds 将对象序列化后带过期时间存入 Redis。
     public async bool SetAsync<T>(string key, T val, int expireSeconds) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetAsync<T>(key, val, expireSeconds); } finally { this.Release(c); }
     }
 
     public async bool SetAsync(string key, string val, int expireSeconds, bool nx, bool xx) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetAsync(key, val, expireSeconds, nx, xx); } finally { this.Release(c); }
     }
 
     // SET key value [EX seconds] [NX|XX] 对象全功能重载。
     public async bool SetAsync<T>(string key, T val, int expireSeconds, bool nx, bool xx) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetAsync<T>(key, val, expireSeconds, nx, xx); } finally { this.Release(c); }
     }
 
     public async bool SetExAsync(string key, int seconds, string val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetExAsync(key, seconds, val); } finally { this.Release(c); }
     }
 
     // SETEX key seconds value 对象存入并设置过期时间。
     public async bool SetExAsync<T>(string key, int seconds, T val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetExAsync<T>(key, seconds, val); } finally { this.Release(c); }
     }
 
     public async bool SetNxAsync(string key, string val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetNxAsync(key, val); } finally { this.Release(c); }
     }
 
     // SETNX key value 对象键不存在时才设置，成功返回 true。
     public async bool SetNxAsync<T>(string key, T val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetNxAsync<T>(key, val); } finally { this.Release(c); }
     }
 
     public async bool SetNxAsync(string key, string val, int expireSeconds) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetNxAsync(key, val, expireSeconds); } finally { this.Release(c); }
     }
 
     // SETNX 带过期时间设置（原子锁常用）。
     public async bool SetNxAsync<T>(string key, T val, int expireSeconds) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetNxAsync<T>(key, val, expireSeconds); } finally { this.Release(c); }
     }
 
     public async bool SetXxAsync(string key, string val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetXxAsync(key, val); } finally { this.Release(c); }
     }
 
     public async bool SetBytesAsync(string key, byte[] val) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.SetBytesAsync(key, val); } finally { this.Release(c); }
     }
 
     // MGET 批量获取（变长参数平铺）。
     public async List<string> MGetAsync(params string[] keys) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return new List<string>(); }
         try { return await c.MGetAsync(keys); } finally { this.Release(c); }
     }
 
     public async List<string> MGetAsync(List<string> keys) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return new List<string>(); }
         try { return await c.MGetAsync(keys); } finally { this.Release(c); }
     }
 
     public async bool MSetAsync(List<RedisEntry> entries) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.MSetAsync(entries); } finally { this.Release(c); }
     }
 
     // MSET 批量设置（变长平铺参数：key1, val1, key2, val2, ...）。
     public async bool MSetAsync(params string[] keyValues) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.MSetAsync(keyValues); } finally { this.Release(c); }
     }
 
     public async bool MSetAsync(Dictionary<string, string> dict) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.MSetAsync(dict); } finally { this.Release(c); }
     }
 
     // MSET 键与值列表批量设置便捷重载。
     public async bool MSetAsync(List<string> keys, List<string> vals) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.MSetAsync(keys, vals); } finally { this.Release(c); }
     }
 
     public async bool MSetNxAsync(List<RedisEntry> entries) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.MSetNxAsync(entries); } finally { this.Release(c); }
     }
 
     public async int IncrAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.IncrAsync(key); } finally { this.Release(c); }
     }
 
     public async long Incr64Async(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.Incr64Async(key); } finally { this.Release(c); }
     }
 
     public async long IncrByAsync(string key, long amount) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.IncrByAsync(key, amount); } finally { this.Release(c); }
     }
 
     public async double IncrByFloatAsync(string key, double amount) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0.0; }
         try { return await c.IncrByFloatAsync(key, amount); } finally { this.Release(c); }
     }
 
     public async int DecrAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.DecrAsync(key); } finally { this.Release(c); }
     }
 
     public async long Decr64Async(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.Decr64Async(key); } finally { this.Release(c); }
     }
 
     public async long DecrByAsync(string key, long amount) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.DecrByAsync(key, amount); } finally { this.Release(c); }
     }
 
     public async long StrLenAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.StrLenAsync(key); } finally { this.Release(c); }
     }
 
     public async long AppendAsync(string key, string value) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.AppendAsync(key, value); } finally { this.Release(c); }
     }
 
     public async string GetRangeAsync(string key, long start, long end) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return ""; }
         try { return await c.GetRangeAsync(key, start, end); } finally { this.Release(c); }
     }
 
     public async long SetRangeAsync(string key, long offset, string value) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.SetRangeAsync(key, offset, value); } finally { this.Release(c); }
     }
 
     // 键
     public async int DelAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.DelAsync(key); } finally { this.Release(c); }
     }
 
     public async int DelMultipleAsync(List<string> keys) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.DelMultipleAsync(keys); } finally { this.Release(c); }
     }
 
     public async int ExistsAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.ExistsAsync(key); } finally { this.Release(c); }
     }
 
     public async int ExistsMultipleAsync(List<string> keys) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.ExistsMultipleAsync(keys); } finally { this.Release(c); }
     }
 
     public async string TypeAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return ""; }
         try { return await c.TypeAsync(key); } finally { this.Release(c); }
     }
 
     public async int ExpireAsync(string key, int seconds) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.ExpireAsync(key, seconds); } finally { this.Release(c); }
     }
 
     public async int ExpireAtAsync(string key, long timestamp) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.ExpireAtAsync(key, timestamp); } finally { this.Release(c); }
     }
 
     public async int PExpireAsync(string key, long ms) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.PExpireAsync(key, ms); } finally { this.Release(c); }
     }
 
     public async long TtlAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return -2; }
         try { return await c.TtlAsync(key); } finally { this.Release(c); }
     }
 
     public async long PTtlAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return -2; }
         try { return await c.PTtlAsync(key); } finally { this.Release(c); }
     }
 
     public async int PersistAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return 0; }
         try { return await c.PersistAsync(key); } finally { this.Release(c); }
     }
 
     public async List<string> KeysAsync(string pattern) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return new List<string>(); }
         try { return await c.KeysAsync(pattern); } finally { this.Release(c); }
     }
 
     public async bool RenameAsync(string key, string newKey) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.RenameAsync(key, newKey); } finally { this.Release(c); }
     }
 
     public async bool RenameNxAsync(string key, string newKey) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return false; }
         try { return await c.RenameNxAsync(key, newKey); } finally { this.Release(c); }
     }
 
     public async string RandomKeyAsync() {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return ""; }
         try { return await c.RandomKeyAsync(); } finally { this.Release(c); }
     }
 
     public async byte[] DumpAsync(string key) {
-        RedisClient c = await this.AcquireAsync();
-        if (c == null) { return null; }
+        RedisClient? c = await this.AcquireAsync();
+        if (c == null) { return RedisClient.emptyBytes; }
         try { return await c.DumpAsync(key); } finally { this.Release(c); }
     }
 
     public async RedisScanResult ScanAsync(long cursor, string pattern, int count) {
-        RedisClient c = await this.AcquireAsync();
+        RedisClient? c = await this.AcquireAsync();
         if (c == null) { return new RedisScanResult(0, new List<string>()); }
         try { return await c.ScanAsync(cursor, pattern, count); } finally { this.Release(c); }
     }

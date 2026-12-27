@@ -10,7 +10,7 @@ public class Delete {
     public IDbExecutor db;
     public Meta meta;
     public string tbl;
-    private StringBuilder wBuf;
+    private StringBuilder? wBuf;
     private DbParams ps;
     private bool on;
 
@@ -31,8 +31,11 @@ public class Delete {
     }
 
     private StringBuilder EnsureWhereBuf() {
-        if (this.wBuf == null) { this.wBuf = new StringBuilder(128); }
-        return this.wBuf;
+        StringBuilder? wb = this.wBuf;
+        if (wb != null) { return wb; }
+        StringBuilder created = new StringBuilder(128);
+        this.wBuf = created;
+        return created;
     }
 
     private static void AppendQuotedIdent(StringBuilder wb, int prov, string col) {
@@ -98,10 +101,12 @@ public class Delete {
     public Delete Snapshot() {
         Delete copy = new Delete(this.db, this.meta);
         copy.tbl = this.tbl;
-        if (this.wBuf != null && this.wBuf.Length > 0) {
-            string ws = this.wBuf.ToString();
-            copy.wBuf = new StringBuilder(ws.Length + 32);
-            copy.wBuf.Append(ws);
+        StringBuilder? wb = this.wBuf;
+        if (wb != null && wb.Length > 0) {
+            string ws = wb.ToString();
+            StringBuilder cb = new StringBuilder(ws.Length + 32);
+            cb.Append(ws);
+            copy.wBuf = cb;
         }
         Dialect.CopyInto(this.ps, copy.ps);
         copy.on = this.on;
@@ -111,13 +116,14 @@ public class Delete {
     // 保留原 SQL 条件整体，OR 不能绕过委托生成的主键条件。
     public void PredicateCondition(string condition) {
         if (condition == null || condition.Length == 0) { return; }
-        if (this.wBuf == null || this.wBuf.Length == 0) {
+        StringBuilder? existing = this.wBuf;
+        if (existing == null || existing.Length == 0) {
             StringBuilder wb = this.EnsureWhereBuf();
             wb.Append(condition);
             return;
         }
-        string cur = this.wBuf.ToString();
-        int clen = condition == null ? 0 : condition.Length;
+        string cur = existing.ToString();
+        int clen = condition.Length;
         StringBuilder nb = new StringBuilder(cur.Length + clen + 9);
         nb.Append("(");
         nb.Append(cur);
@@ -128,7 +134,8 @@ public class Delete {
     }
 
     public string CandidateWhere() {
-        return (this.wBuf == null || this.wBuf.Length == 0) ? "" : this.wBuf.ToString();
+        StringBuilder? wb = this.wBuf;
+        return (wb == null || wb.Length == 0) ? "" : wb.ToString();
     }
     public DbParams CandidateParams() {
         DbParams copy = new DbParams();
@@ -176,7 +183,7 @@ public class Delete {
         ExprSql.BindTree(this.meta, n);
     }
 
-    public Col ColByField(string f) {
+    public Col? ColByField(string f) {
         return Update.FindColByField(this.meta, f);
     }
 
@@ -195,7 +202,7 @@ public class Delete {
             if (n.Length > 2 && (n[0] & 255) == 116 && (n[1] & 255) == 46) {
                 n = n.Substring(2);
             }
-            Col col = this.meta.Find(n);
+            Col? col = this.meta.Find(n);
             if (col == null) {
                 throw new Exception(this.meta.Entity + " has no column: " + raw);
             }
@@ -377,9 +384,9 @@ public class Delete {
     public void WhereLike(string c, string v) {
         if (!this.on) { return; }
         int p = this.Provider();
-        string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, p == DbProvider.SqlServer);
+        string? pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, p == DbProvider.SqlServer);
         this.AppendWhereCmpCol(p, this.RequireCol(c), " LIKE ? ESCAPE '!'");
-        this.ps.Add(pat);
+        this.ps.Add(pat != null ? pat : "%%");
     }
 
     public void WhereIsNull(string c) {
@@ -394,19 +401,19 @@ public class Delete {
 
     // 主键等值条件（自适应主键列名，消除上层对 "id" 字段名的硬编码）。
     public void WherePk(int id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         string col = pk != null ? pk.Col : "id";
         this.WhereEq(col, id);
     }
 
     public void WherePk(long id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         string col = pk != null ? pk.Col : "id";
         this.WhereEq(col, id);
     }
 
     public void WherePk(string id) {
-        Col pk = this.meta.PkCol();
+        Col? pk = this.meta.PkCol();
         string col = pk != null ? pk.Col : "id";
         this.WhereEq(col, id);
     }
@@ -480,7 +487,8 @@ public class Delete {
         string qtbl = (this.meta.frozen && this.tbl == this.meta.Table)
             ? this.meta.QuotedTable(p)
             : Dialect.QuoteIdentifier(p, this.tbl);
-        string wStr = this.wBuf.ToString();
+        StringBuilder? wb = this.wBuf;
+        string wStr = wb != null ? wb.ToString() : "";
         int qlen = qtbl.Length;
         int wlen = wStr.Length;
         int total = 19 + qlen + wlen;
@@ -493,13 +501,15 @@ public class Delete {
     }
 
     public int ExecuteAffrows() {
-        if (this.wBuf == null || this.wBuf.Length == 0) { return 0; }
+        StringBuilder? wb = this.wBuf;
+        if (wb == null || wb.Length == 0) { return 0; }
         return this.RequireDb().Execute(this.BuildDeleteSql(), this.ps);
     }
 
     // 异步执行 DELETE。
     public async int ExecuteAffrowsAsync() {
-        if (this.wBuf == null || this.wBuf.Length == 0) { return 0; }
+        StringBuilder? wb = this.wBuf;
+        if (wb == null || wb.Length == 0) { return 0; }
         return await this.RequireDb().ExecuteAsync(this.BuildDeleteSql(), this.ps);
     }
 }

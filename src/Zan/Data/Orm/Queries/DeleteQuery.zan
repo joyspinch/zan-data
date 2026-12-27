@@ -10,7 +10,7 @@ namespace Zan.Data.Orm;
 public partial class DeleteQuery<T> {
     public string ResolveColName(string fieldName) {
         if (fieldName == null || fieldName.Length == 0 || this.meta == null) { return ""; }
-        Col found = this.meta.Find(fieldName);
+        Col? found = this.meta.Find(fieldName);
         if (found != null) { return found.Col; }
         for (int i = 0; i < this.meta.Cols.Count; i = i + 1) {
             Col c = this.meta.Cols[i];
@@ -20,12 +20,13 @@ public partial class DeleteQuery<T> {
     }
     public Delete inner;
     public Meta meta;
-    private List<Func<T, bool>> predicates;
+    private List<Func<T, bool>>? predicates;
 
     public DeleteQuery(IDbExecutor db, Meta meta) {
         if (meta == null) { throw new ArgumentNullException("meta"); }
         this.meta = meta;
         this.inner = Delete.Create(db, this.meta);
+        this.predicates = null;
     }
 
     /* bool 谓词是黑盒，无法还原成 SQL 文本；旧实现用"逐列置 1 试真"的
@@ -33,10 +34,14 @@ public partial class DeleteQuery<T> {
      * `id = 1`，静默删错行。与 SelectQuery.Where 同一策略：候选行物化
      * 成实体，在内存里执行同一谓词，命中的主键集合经 WhereIn/元组组
      * 下推回 DELETE。 */
-    public DeleteQuery<T> Where(Func<T, bool> expr) {
+    public DeleteQuery<T> Where(Func<T, bool>? expr) {
         if (expr != null) {
-            if (this.predicates == null) { this.predicates = new List<Func<T, bool>>(); }
-            this.predicates.Add(expr);
+            List<Func<T, bool>>? preds = this.predicates;
+            if (preds == null) {
+                preds = new List<Func<T, bool>>();
+                this.predicates = preds;
+            }
+            preds.Add(expr);
         }
         return this;
     }
@@ -64,7 +69,7 @@ public partial class DeleteQuery<T> {
         return this;
     }
 
-    public DeleteQuery<T> WhereIf(bool condition, Func<T, bool> expr) {
+    public DeleteQuery<T> WhereIf(bool condition, Func<T, bool>? expr) {
         if (condition && expr != null) {
             this.Where(expr);
         }
@@ -201,15 +206,17 @@ public partial class DeleteQuery<T> {
     }
 
     public int ExecuteAffrows() {
-        if (this.predicates == null || this.predicates.Count == 0) {
+        List<Func<T, bool>>? preds = this.predicates;
+        if (preds == null || preds.Count == 0) {
             return this.inner.ExecuteAffrows();
         }
         Delete run = this.inner.Snapshot();
-        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
-            run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);
+        IDbExecutor? exec = run.db;
+        if (exec == null) { throw new InvalidOperationException("Delete executor is null"); }
+        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, exec,
+            run.tbl, run.CandidateWhere(), run.CandidateParams(), preds);
         if (filter.HasPredicates()) {
-            if (run.db == null) { throw new InvalidOperationException("Delete executor is null"); }
-            filter.Build(run.db.Query(filter.Sql(), filter.CandidateParams()));
+            filter.Build(exec.Query(filter.Sql(), filter.CandidateParams()));
             run.PredicateCondition(filter.Condition());
             filter.BindDelete(run);
         }
@@ -217,15 +224,17 @@ public partial class DeleteQuery<T> {
     }
 
     public async int ExecuteAffrowsAsync() {
-        if (this.predicates == null || this.predicates.Count == 0) {
+        List<Func<T, bool>>? preds = this.predicates;
+        if (preds == null || preds.Count == 0) {
             return await this.inner.ExecuteAffrowsAsync();
         }
         Delete run = this.inner.Snapshot();
-        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, run.db,
-            run.tbl, run.CandidateWhere(), run.CandidateParams(), this.predicates);
+        IDbExecutor? exec = run.db;
+        if (exec == null) { throw new InvalidOperationException("Delete executor is null"); }
+        MutationPredicate<T> filter = new MutationPredicate<T>(this.meta, exec,
+            run.tbl, run.CandidateWhere(), run.CandidateParams(), preds);
         if (filter.HasPredicates()) {
-            if (run.db == null) { throw new InvalidOperationException("Delete executor is null"); }
-            DbResult rows = await run.db.QueryAsync(filter.Sql(), filter.CandidateParams());
+            DbResult rows = await exec.QueryAsync(filter.Sql(), filter.CandidateParams());
             filter.Build(rows);
             run.PredicateCondition(filter.Condition());
             filter.BindDelete(run);

@@ -74,7 +74,7 @@ public partial class PgConnection : IDbConnection {
         this.lastCommandTag = "";
         while (true) {
             byte[] pay = this.recvMessageSync();
-            if (pay == null) { this.markReadEof(); return result; }
+            if (pay.Length == 0) { this.markReadEof(); return result; }
             int t = this.msgType;
             int plen = this.msgLen - 4;
             if (t == 84) {
@@ -107,7 +107,7 @@ public partial class PgConnection : IDbConnection {
             if (fastStatus < 0) { this.markReadEof(); return result; }
             if (fastStatus == 0) {
                 pay = await this.recvMessageAsync();
-                if (pay == null) { this.markReadEof(); return result; }
+                if (pay.Length == 0) { this.markReadEof(); return result; }
             }
             int t = this.msgType;
             int plen = this.msgLen - 4;
@@ -462,11 +462,11 @@ public partial class PgConnection : IDbConnection {
 
     public string GetError() { return this.lastError; }
 
-    public string serverVersion;
-    public string clientEncoding;
+    public string serverVersion = "";
+    public string clientEncoding = "";
     // 池归还时据此回滚未收尾事务（P2-29），防止未提交状态泄漏给下一借出者。
-    public bool inTxn;
-    string lastCommandTag;
+    public bool inTxn = false;
+    string lastCommandTag = "";
 
     void CheckTransactionTag(string expected) {
         if (this.lastCommandTag != expected) {
@@ -537,16 +537,16 @@ public partial class PgConnection : IDbConnection {
         this.connected = false;
         this.ClearStmtCache();
         this.DisposeReadPipe();
-        this.syncInBuf = null;
+        this.syncInBuf = PgConnection.emptyBytes;
         this.syncInHead = 0;
         this.syncInTail = 0;
-        this.payBuf = null;
-        this.msgBuf = null;
+        this.payBuf = PgConnection.emptyBytes;
+        this.msgBuf = PgConnection.emptyBytes;
         if (this.colOidsScratch != null) { this.colOidsScratch.Clear(); }
         if (this.paramValsScratch != null) { this.paramValsScratch.Clear(); }
         nint s = this.sock;
-        TlsStream t = this.tls;
-        TlsEngine st = this.syncTls;
+        TlsStream? t = this.tls;
+        TlsEngine? st = this.syncTls;
         this.tls = null;
         this.syncTls = null;
         if (s >= 0) {

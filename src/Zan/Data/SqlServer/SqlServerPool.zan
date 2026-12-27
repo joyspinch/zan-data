@@ -35,7 +35,7 @@ public class SqlServerPool : IDisposable {
     }
 
     // 借出连接：复用空闲连接或扩容新建，达上限时挂起等待直到归还或超时返回 null；池关闭返回 null。
-    public async SqlServerConnection AcquireAsync() {
+    public async SqlServerConnection? AcquireAsync() {
         PoolOpenAsync<SqlServerConnection> open = this.OpenOne;
         Predicate<SqlServerConnection> connected = SqlServerPool.IsUsable;
         Action<SqlServerConnection> close = SqlServerPool.CloseConnection;

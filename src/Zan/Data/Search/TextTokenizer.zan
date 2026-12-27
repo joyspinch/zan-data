@@ -5,6 +5,7 @@ using System.Text;
 namespace Zan.Data.Search;
 
 public class TextTokenizer {
+    private static int[] emptyInts = new int[0];
     // 扁平开放寻址 Trie 边表（多单元编译下避免 Dictionary<long, int> / List<int> 跨单元调用）。
     // edgeKeys 存 ((long)node << 21) | (long)cp + 1L（0 表示空槽）。
     long[] edgeKeys = new long[512];
@@ -855,7 +856,7 @@ public class TextTokenizer {
         this.termLastCjkLen[node] = IsCjk(lastCp) ? lastUsed : 0;
         // 预计算词典词内部的全部辅助 token 进一维只读池，Tokenize 零分配零锯齿数组 ARC 复用。
         List<TextToken> preAux = new List<TextToken>();
-        TextTokenizer.EmitAuxiliary(preAux, normalized, 0, n, 0, normalized, null);
+        TextTokenizer.EmitAuxiliary(preAux, normalized, 0, n, 0, normalized, TextTokenizer.emptyInts);
         int auxStart = this.auxPoolCount;
         int an = preAux.Count;
         if (an > 0) {

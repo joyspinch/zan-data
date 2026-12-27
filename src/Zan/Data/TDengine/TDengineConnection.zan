@@ -48,23 +48,26 @@ public class TDengineConnection : IDbConnection {
     Queue<AsyncGate> waiters;
 
     async bool AcquireLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (!this.busy) {
                 this.busy = true;
                 return true;
             }
-            g = new AsyncGate();
+            AsyncGate created = new AsyncGate();
             if (this.waiters == null) { this.waiters = new Queue<AsyncGate>(); }
-            this.waiters.Enqueue(g);
+            this.waiters.Enqueue(created);
+            g = created;
         }
+        if (g == null) { return true; }
+        AsyncGate gate = g;
         bool acquired = false;
         try {
-            await g.Wait();
+            await gate.Wait();
             acquired = true;
             return true;
         } finally {
-            g.Close();
+            gate.Close();
             if (!acquired) {
                 // 等待被取消/异常中断：从队列中摘除自身；若已被 ReleaseLock 摘除并移交所有权，则立即转交锁。
                 bool foundInQueue = false;
@@ -73,7 +76,7 @@ public class TDengineConnection : IDbConnection {
                         int n = this.waiters.Count();
                         for (int i = 0; i < n; i = i + 1) {
                             AsyncGate cur = this.waiters.Dequeue();
-                            if (cur == g) { foundInQueue = true; }
+                            if (cur == gate) { foundInQueue = true; }
                             else { this.waiters.Enqueue(cur); }
                         }
                     }
@@ -84,7 +87,7 @@ public class TDengineConnection : IDbConnection {
     }
 
     void ReleaseLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (this.waiters != null && this.waiters.Count() > 0) {
                 g = this.waiters.Dequeue();
@@ -552,7 +555,7 @@ public class TDengineConnection : IDbConnection {
             int jrow = root.FirstChild(data);
             for (int r = 0; r < rowCount && jrow >= 0; r = r + 1) {
                 List<string> row = new List<string>();
-                List<bool> nulls = null;
+                List<bool>? nulls = null;
                 int colCount = root.Count(jrow);
                 int cell = root.FirstChild(jrow);
                 for (int c = 0; c < colCount && cell >= 0; c = c + 1) {
@@ -788,7 +791,7 @@ public class TDengineConnection : IDbConnection {
 
     // 释放连接状态。安全释放互斥门控并唤醒所有等待者。
     public void Close() {
-        List<AsyncGate> toWake = null;
+        List<AsyncGate>? toWake = null;
         lock (this.syncLock) {
             this.connected = false;
             this.auth = "";

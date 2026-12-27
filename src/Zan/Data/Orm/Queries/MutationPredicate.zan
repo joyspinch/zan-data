@@ -77,12 +77,12 @@ public class MutationPredicate<T> {
         }
         List<int> hits = new List<int>();
         for (int i = 0; i < rows.RowCount(); i = i + 1) {
-            DbRow row = rows.RowAt(i);
+            DbRow? row = rows.RowAt(i);
             if (row == null || row.Count() < required) { throw new InvalidOperationException("incomplete mutation row"); }
             T item = SelectQuery<T>.MapRow(rows, i, this.meta, indices);
             bool matches = true;
             for (int j = 0; j < this.predicates.Count; j = j + 1) {
-                Func<T, bool> predicate = this.predicates[j];
+                Func<T, bool>? predicate = this.predicates[j];
                 if (predicate == null) { continue; }
                 if (!predicate(item)) { matches = false; break; }
             }

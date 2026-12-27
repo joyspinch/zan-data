@@ -26,14 +26,14 @@ public class PgPool : IDisposable {
     }
 
     // 新建一条物理连接（池扩容时由 AcquireAsync 调用）；失败返回 null。
-    async PgConnection OpenOne() {
+    async PgConnection? OpenOne() {
         return await PgConnection.OpenAsync(this.conninfo);
     }
 
     // 同步借出空闲连接快路径：避免热路径分配实例委托与挂起协程。
-    private PgConnection TryAcquireFast() {
+    private PgConnection? TryAcquireFast() {
         while (true) {
-            PgConnection c = this.core.TakeIdle();
+            PgConnection? c = this.core.TakeIdle();
             if (c == null) { return null; }
             try {
                 if (c.IsConnected()) { return c; }
@@ -47,8 +47,8 @@ public class PgPool : IDisposable {
     }
 
     // 借出连接：复用空闲连接或扩容新建，达上限时挂起等待直到归还或超时返回 null；池关闭返回 null。
-    public async PgConnection AcquireAsync() {
-        PgConnection fast = this.TryAcquireFast();
+    public async PgConnection? AcquireAsync() {
+        PgConnection? fast = this.TryAcquireFast();
         if (fast != null) { return fast; }
         PoolOpenAsync<PgConnection> open = this.OpenOne;
         Predicate<PgConnection> connected = PgPool.IsUsable;
@@ -60,7 +60,7 @@ public class PgPool : IDisposable {
     static bool IsUsable(PgConnection c) { return c.IsConnected(); }
     static void CloseConnection(PgConnection c) { c.Close(); }
 
-    private void RecordOpenFailure(PgConnection c, Exception error) {
+    private void RecordOpenFailure(PgConnection? c, Exception? error) {
         string why = error != null ? error.Message : (c != null ? c.lastError : "");
         this.lastError = (why != null && why.Length > 0) ? why : "refused, timeout, or auth rejected";
     }
@@ -86,7 +86,7 @@ public class PgPool : IDisposable {
     }
 
     // 将连接归还连接池；损坏、池已关闭或回滚失败的连接直接关闭丢弃。
-    public void Release(PgConnection c) {
+    public void Release(PgConnection? c) {
         if (c == null) { return; }
         if (!c.inTxn && c.IsConnected()) {
             if (!this.core.Pool(c)) { c.Close(); }

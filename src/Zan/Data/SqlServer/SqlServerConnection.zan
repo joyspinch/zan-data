@@ -21,47 +21,55 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
     nint sock;
     bool connected;
     string lastError;
-    int lastNumber;
+    int lastNumber = 0;
     int lastAffected;
     string serverVersion;
     string database;
     string appName;
     int packetSize;
     int packetId;
-    TlsStream tls;
+    TlsStream? tls;
     object syncLock;
-    bool busy;
-    Queue<AsyncGate> waiters;
+    bool busy = false;
+    Queue<AsyncGate>? waiters = null;
     // 连接池归还时据此挂异步 ROLLBACK 清理未收尾事务（P2-29）。
-    public bool inTxn;
+    public bool inTxn = false;
 
     async bool AcquireLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
             if (!this.busy) { this.busy = true; return true; }
-            g = new AsyncGate();
-            if (this.waiters == null) { this.waiters = new Queue<AsyncGate>(); }
-            this.waiters.Enqueue(g);
+            AsyncGate created = new AsyncGate();
+            Queue<AsyncGate>? q = this.waiters;
+            if (q == null) {
+                q = new Queue<AsyncGate>();
+                this.waiters = q;
+            }
+            q.Enqueue(created);
+            g = created;
         }
+        if (g == null) { return true; }
+        AsyncGate gate = g;
         bool acquired = false;
         try {
-            await g.Wait();
+            await gate.Wait();
             acquired = true;
             return true;
         } finally {
-            g.Close();
+            gate.Close();
             if (!acquired) {
                 bool handoff = false;
                 lock (this.syncLock) {
-                    if (this.waiters != null) {
-                        int n = this.waiters.Count();
+                    Queue<AsyncGate>? q = this.waiters;
+                    if (q != null) {
+                        int n = q.Count();
                         bool removed = false;
                         for (int i = 0; i < n; i = i + 1) {
-                            AsyncGate item = this.waiters.Dequeue();
-                            if (!removed && item == g) {
+                            AsyncGate item = q.Dequeue();
+                            if (!removed && item == gate) {
                                 removed = true;
                             } else {
-                                this.waiters.Enqueue(item);
+                                q.Enqueue(item);
                             }
                         }
                         if (!removed) { handoff = true; }
@@ -75,10 +83,11 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
     }
 
     void ReleaseLock() {
-        AsyncGate g = null;
+        AsyncGate? g = null;
         lock (this.syncLock) {
-            if (this.waiters != null && this.waiters.Count() > 0) {
-                g = this.waiters.Dequeue();
+            Queue<AsyncGate>? q = this.waiters;
+            if (q != null && q.Count() > 0) {
+                g = q.Dequeue();
             } else { this.busy = false; }
         }
         if (g != null) { g.Signal(); }
@@ -117,12 +126,13 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
     async int recvExact(byte[] dst, int off, int need) {
         if (need <= 0) { return 0; }
         if (dst == null || off < 0) { return 0; }
-        if (this.tls == null) {
+        TlsStream? t = this.tls;
+        if (t == null) {
             return await this.recvExactRaw(dst, off, need);
         }
         int have = 0;
         while (have < need) {
-            int read = await this.tls.RecvBytesAsync(dst, off + have, need - have);
+            int read = await t.RecvBytesAsync(dst, off + have, need - have);
             if (read <= 0) { return have; }
             have = have + read;
         }
@@ -144,7 +154,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
         return got;
     }
 
-    async bool sendMessage(int type, TdsBytes payload) {
+    async bool sendMessage(int type, TdsBytes? payload) {
         if (payload == null) {
             this.lastError = "null payload";
             return false;
@@ -167,8 +177,9 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
             if (this.packetId > 255) { this.packetId = 1; }
             int sent = 0;
             try {
-                if (this.tls != null) {
-                    sent = await this.tls.SendBytesAsync(pkt.Data(), 0, pkt.Len());
+                TlsStream? t = this.tls;
+                if (t != null) {
+                    sent = await t.SendBytesAsync(pkt.Data(), 0, pkt.Len());
                 } else {
                     byte[] raw = pkt.Data();
                     int plen = pkt.Len();
@@ -192,7 +203,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
         return true;
     }
 
-    async TdsBytes recvMessage() {
+    async TdsBytes? recvMessage() {
         TdsBuf body = new TdsBuf();
         bool more = true;
         int totalBytes = 0;
@@ -242,7 +253,13 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
             conn.connected = false;
             return conn;
         }
-        bool ok = await conn.handshake(host, port, database, user, password, secure);
+        bool ok = false;
+        try {
+            ok = await conn.handshake(host, port, database, user, password, secure);
+        } catch (Exception ex) {
+            conn.lastError = ex.Message;
+            ok = false;
+        }
         conn.connected = ok;
         if (!ok) {
             conn.Close();
@@ -279,7 +296,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
             preloginMsg.Release();
         }
         if (!sent) { return false; }
-        TdsBytes pre = await this.recvMessage();
+        TdsBytes? pre = await this.recvMessage();
         if (pre == null) { return false; }
         int enc = 2;
         try {
@@ -306,14 +323,15 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
             login.Release();
         }
         if (!sent) { return false; }
-        TdsBytes ack = await this.recvMessage();
+        TdsBytes? ack = await this.recvMessage();
         if (ack == null) { return false; }
-        TdsResponse resp = null;
+        TdsResponse? resp = null;
         try {
             resp = TdsMessage.Decode(ack);
         } finally {
             ack.Release();
         }
+        if (resp == null) { return false; }
         if (resp.Failed()) {
             this.lastError = "login failed: " + resp.Error();
             return false;
@@ -325,7 +343,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
 
     // 握手期间 TLS 记录封装在 PRELOGIN(0x12) 中，完成后直接走裸 TLS 隧道。
     async bool tlsUpgrade(string host) {
-        TlsContext tlsCtx = TlsContext.CreateClient();
+        TlsContext? tlsCtx = TlsContext.CreateClient();
         if (tlsCtx == null) {
             this.lastError = "TLS init failed: " + TlsStream.LastError();
             return false;
@@ -333,14 +351,15 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
         if (!this.tlsVerify || !SqlServerConnection.verifyTls) { tlsCtx.DisableVerify(); }
         // 压制 TLS 1.3：1.3 握手后仍会发 post-handshake 记录，会污染已停止 0x12 封装的裸流。
         tlsCtx.DisableTls13();
-        this.tls = TlsStream.ConnectStepped(tlsCtx, this.sock, host);
-        if (this.tls == null) {
+        TlsStream? createdTls = TlsStream.ConnectStepped(tlsCtx, this.sock, host);
+        this.tls = createdTls;
+        if (createdTls == null) {
             this.lastError = "TLS init failed: " + TlsStream.LastError();
             return false;
         }
         while (true) {
-            int st = this.tls.HandshakePump();
-            string out1 = this.tls.HandshakeDrain();
+            int st = createdTls.HandshakePump();
+            string out1 = createdTls.HandshakeDrain();
             if (out1 == null) { out1 = ""; }
             int off = 0;
             while (off < out1.Length) {
@@ -391,13 +410,13 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
                     this.lastError = "TLS handshake: truncated packet";
                     return false;
                 }
-                this.tls.HandshakeFeed(pay.ToStr(0, payLen));
+                createdTls.HandshakeFeed(pay.ToStr(0, payLen));
             }
         }
         return false;
     }
 
-    async TdsResponse roundTrip(int type, TdsBytes payload) {
+    async TdsResponse roundTrip(int type, TdsBytes? payload) {
         try {
             await this.AcquireLock();
         } catch (Exception _ex) {
@@ -424,18 +443,19 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
                 this.fail();
                 return new TdsResponse();
             }
-            TdsBytes body = await this.recvMessage();
+            TdsBytes? body = await this.recvMessage();
             if (body == null) {
                 this.connected = false;
                 this.fail();
                 return new TdsResponse();
             }
-            TdsResponse resp = null;
+            TdsResponse? resp = null;
             try {
                 resp = TdsMessage.Decode(body);
             } finally {
                 body.Release();
             }
+            if (resp == null) { return new TdsResponse(); }
             this.lastAffected = resp.Affected();
             if (resp.Failed()) {
                 this.lastError = resp.Error();
@@ -594,7 +614,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
     public int GetProvider() { return DbProvider.SqlServer; }
 
     public void Close() {
-        TlsStream t = null;
+        TlsStream? t = null;
         nint s = -1;
         lock (this.syncLock) {
             this.connected = false;

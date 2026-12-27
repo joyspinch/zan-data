@@ -22,7 +22,7 @@ public partial class FirebirdConnection : IDbConnection {
         FbBytes t = tpb.ToBytes();
         p.Block(t);
         t.Release();
-        FbResponse resp = await this.roundTrip(p.ToBytes());
+        FbResponse? resp = await this.roundTrip(p.ToBytes());
         if (resp == null) { return false; }
         if (resp.Failed()) {
             resp.Release();
@@ -40,7 +40,7 @@ public partial class FirebirdConnection : IDbConnection {
         FbBuf p = new FbBuf();
         p.Int(FbOp.COMMIT_RETAINING);
         p.Int(this.transHandle);
-        FbResponse resp = await this.roundTrip(p.ToBytes());
+        FbResponse? resp = await this.roundTrip(p.ToBytes());
         if (resp == null) { return false; }
         bool ok = !resp.Failed();
         resp.Release();
@@ -82,7 +82,7 @@ public partial class FirebirdConnection : IDbConnection {
             FbBuf p = new FbBuf();
             p.Int(op);
             p.Int(this.transHandle);
-            FbResponse resp = await this.roundTrip(p.ToBytes());
+            FbResponse? resp = await this.roundTrip(p.ToBytes());
             if (resp == null) { return false; }
             bool ok = !resp.Failed();
             resp.Release();
@@ -105,7 +105,7 @@ public partial class FirebirdConnection : IDbConnection {
         FbBuf p = new FbBuf();
         p.Int(FbOp.ALLOCATE_STATEMENT);
         p.Int(this.dbHandle);
-        FbResponse resp = await this.roundTrip(p.ToBytes());
+        FbResponse? resp = await this.roundTrip(p.ToBytes());
         if (resp == null) { return -1; }
         if (resp.Failed()) {
             resp.Release();
@@ -144,7 +144,7 @@ public partial class FirebirdConnection : IDbConnection {
     }
 
     // prepare 语句并解析输出描述（XSQLDA）；缓冲截断时按 INFO_SQLDA_START 续读，失败返回 null。
-    async FbXsqlda prepare(int stmt, string sql) {
+    async FbXsqlda? prepare(int stmt, string sql) {
         FbBuf p = new FbBuf();
         p.Int(FbOp.PREPARE_STATEMENT);
         p.Int(this.transHandle);
@@ -155,7 +155,7 @@ public partial class FirebirdConnection : IDbConnection {
         p.Block(items);
         items.Release();
         p.Int(FirebirdConnection.INFO_BUFFER);
-        FbResponse resp = await this.roundTrip(p.ToBytes());
+        FbResponse? resp = await this.roundTrip(p.ToBytes());
         if (resp == null) { return null; }
         if (resp.Failed()) {
             resp.Release();
@@ -177,7 +177,7 @@ public partial class FirebirdConnection : IDbConnection {
             q.Block(i2);
             i2.Release();
             q.Int(FirebirdConnection.INFO_BUFFER);
-            FbResponse more = await this.roundTrip(q.ToBytes());
+            FbResponse? more = await this.roundTrip(q.ToBytes());
             if (more == null) { return null; }
             if (more.Failed()) {
                 more.Release();
@@ -200,28 +200,26 @@ public partial class FirebirdConnection : IDbConnection {
 
     // 执行语句：无参数走空 BLR；有参数经 FbValue.Params 编码
     // BLR 与绑定值后随 op_execute 发送。
-    async bool execute(int stmt, DbParams prms) {
-        FbParamBlock pb = FbValue.Params(prms);
+    async bool execute(int stmt, DbParams? prms) {
         FbBuf p = new FbBuf();
         p.Int(FbOp.EXECUTE);
         p.Int(stmt);
         p.Int(this.transHandle);
-        int count = 0;
-        if (prms != null) { count = prms.Count(); }
-        if (count == 0) {
+        if (prms == null || prms.Count() == 0) {
             FbBytes none = FbBytes.Empty();
             p.Block(none);
             none.Release();
             p.Int(0);
             p.Int(0);
         } else {
+            FbParamBlock pb = FbValue.Params(prms);
             p.Block(pb.Blr());
             p.Int(0);
             p.Int(1);
             p.RawBlock(pb.Values());
+            pb.Release();
         }
-        pb.Release();
-        FbResponse resp = await this.roundTrip(p.ToBytes());
+        FbResponse? resp = await this.roundTrip(p.ToBytes());
         if (resp == null) { return false; }
         bool ok = !resp.Failed();
         resp.Release();
@@ -234,7 +232,7 @@ public partial class FirebirdConnection : IDbConnection {
         p.Int(FbOp.FREE_STATEMENT);
         p.Int(stmt);
         p.Int(FbOp.DSQL_DROP);
-        FbResponse resp = await this.roundTrip(p.ToBytes());
+        FbResponse? resp = await this.roundTrip(p.ToBytes());
         if (resp == null) { return false; }
         bool ok = !resp.Failed();
         resp.Release();
@@ -252,7 +250,7 @@ public partial class FirebirdConnection : IDbConnection {
         p.Block(items);
         items.Release();
         p.Int(FirebirdConnection.INFO_BUFFER);
-        FbResponse resp = await this.roundTrip(p.ToBytes());
+        FbResponse? resp = await this.roundTrip(p.ToBytes());
         if (resp == null) { return 0; }
         if (resp.Failed()) {
             resp.Release();
@@ -290,7 +288,7 @@ public partial class FirebirdConnection : IDbConnection {
 
     // 从线缆读取一个值，遵循每字段
     // 补齐到的 4 字节对齐。
-    async FbBytes fetchValue(FbColumn col) {
+    async FbBytes? fetchValue(FbColumn col) {
         int n = col.IoLength();
         if (n < 0) {
             n = await this.recvInt();
@@ -332,7 +330,7 @@ public partial class FirebirdConnection : IDbConnection {
                     op = await this.recvInt();
                 }
                 if (op == FbOp.RESPONSE) {
-                    FbResponse r = await this.recvResponse4();
+                    FbResponse? r = await this.recvResponse4();
                     if (r != null) {
                         if (r.Failed()) { this.lastError = r.Err().Message(); }
                         r.Release();
@@ -349,7 +347,7 @@ public partial class FirebirdConnection : IDbConnection {
                 int count = await this.recvInt();
                 if (!this.connected || count < 0) { return res; }
                 while (count > 0) {
-                    FbBytes flags = await this.recvAligned(nullBytes);
+                    FbBytes? flags = await this.recvAligned(nullBytes);
                     if (flags == null) { return res; }
                     FbRow row = new FbRow(cols);
                     try {
@@ -357,7 +355,7 @@ public partial class FirebirdConnection : IDbConnection {
                             bool isNull = ((flags.At(i / 8) >> (i % 8)) & 1) != 0;
                             if (!isNull) {
                                 FbColumn col = xs.At(i);
-                                FbBytes raw = await this.fetchValue(col);
+                                FbBytes? raw = await this.fetchValue(col);
                                 if (raw == null) { return res; }
                                 if (col.SqlType() == FbType.BLOB) {
                                     blobs.Add(FbBlobRef.Of(row, i, raw, col.SubType()));
@@ -427,7 +425,7 @@ public partial class FirebirdConnection : IDbConnection {
         p.Int(0);
         p.Int(this.transHandle);
         p.RawBlock(blobId);
-        FbResponse open = await this.roundTrip(p.ToBytes());
+        FbResponse? open = await this.roundTrip(p.ToBytes());
         if (open == null) { return ""; }
         if (open.Failed()) {
             open.Release();
@@ -444,7 +442,7 @@ public partial class FirebirdConnection : IDbConnection {
             g.Int(h);
             g.Int(FirebirdConnection.INFO_BUFFER);
             g.Int(0);
-            FbResponse seg = await this.roundTrip(g.ToBytes());
+            FbResponse? seg = await this.roundTrip(g.ToBytes());
             if (seg == null) { return ""; }
             if (seg.Failed()) {
                 seg.Release();
@@ -466,7 +464,7 @@ public partial class FirebirdConnection : IDbConnection {
         FbBuf cl = new FbBuf();
         cl.Int(FbOp.CLOSE_BLOB);
         cl.Int(h);
-        FbResponse close = await this.roundTrip(cl.ToBytes());
+        FbResponse? close = await this.roundTrip(cl.ToBytes());
         if (close != null) { close.Release(); }
 
         FbBytes data = all.ToBytes();
@@ -482,11 +480,15 @@ public partial class FirebirdConnection : IDbConnection {
 
     // 运行语句并返回其行（不产生行返回空）；失败抛出 DbException。
     public async DbResult QueryAsync(string sql) {
-        return await this.QueryAsync(sql, null);
+        return await this.QueryCoreAsync(sql, null);
     }
 
     // 带参数运行语句（位置占位符协议绑定；内部 AsyncGate 保证单连接并发互斥）。
     public async DbResult QueryAsync(string sql, DbParams prms) {
+        return await this.QueryCoreAsync(sql, prms);
+    }
+
+    private async DbResult QueryCoreAsync(string sql, DbParams? prms) {
         await this.AcquireLock();
         try {
             this.lastError = "";
@@ -501,10 +503,11 @@ public partial class FirebirdConnection : IDbConnection {
             }
             int stmt = await this.allocStatement();
             if (stmt < 0) { this.fail(); }
-            FbXsqlda xs = await this.prepare(stmt, sql);
+            FbXsqlda? xs = await this.prepare(stmt, sql);
             if (xs == null) {
                 if (this.connected) { await this.freeStatement(stmt); }
                 this.fail();
+                return DbResult.Empty();
             }
             if (xs.StmtType() == FbType.STMT_EXEC_PROCEDURE && xs.Count() > 0) {
                 // 带输出参数的过程走 op_sql_response 而非游标，改用 SELECT 调用。
@@ -541,11 +544,15 @@ public partial class FirebirdConnection : IDbConnection {
 
     // 运行语句并返回影响行数；失败抛出 DbException。
     public async int ExecuteAsync(string sql) {
-        return await this.ExecuteAsync(sql, null);
+        return await this.ExecuteCoreAsync(sql, null);
     }
 
     public async int ExecuteAsync(string sql, DbParams prms) {
-        DbResult r = await this.QueryAsync(sql, prms);
+        return await this.ExecuteCoreAsync(sql, prms);
+    }
+
+    private async int ExecuteCoreAsync(string sql, DbParams? prms) {
+        DbResult r = await this.QueryCoreAsync(sql, prms);
         if (this.lastError.Length > 0) { this.fail(); }
         return this.lastAffected;
     }
@@ -558,11 +565,15 @@ public partial class FirebirdConnection : IDbConnection {
 
     // 第一行第一列的值，无行时返回 ""。
     public async string ExecuteScalarAsync(string sql) {
-        return await this.ExecuteScalarAsync(sql, null);
+        return await this.ExecuteScalarCoreAsync(sql, null);
     }
 
     public async string ExecuteScalarAsync(string sql, DbParams prms) {
-        DbResult r = await this.QueryAsync(sql, prms);
+        return await this.ExecuteScalarCoreAsync(sql, prms);
+    }
+
+    private async string ExecuteScalarCoreAsync(string sql, DbParams? prms) {
+        DbResult r = await this.QueryCoreAsync(sql, prms);
         if (r.RowCount() == 0) { return ""; }
         return r.GetString(0, 0);
     }
@@ -574,7 +585,7 @@ public partial class FirebirdConnection : IDbConnection {
             if (!this.connected) { return false; }
             FbBuf p = new FbBuf();
             p.Int(FbOp.PING);
-            FbResponse resp = await this.roundTrip(p.ToBytes());
+            FbResponse? resp = await this.roundTrip(p.ToBytes());
             if (resp == null) { return false; }
             bool ok = !resp.Failed();
             resp.Release();
@@ -602,7 +613,7 @@ public partial class FirebirdConnection : IDbConnection {
                 FbBuf p = new FbBuf();
                 p.Int(FbOp.ROLLBACK);
                 p.Int(this.transHandle);
-                FbResponse r = await this.roundTrip(p.ToBytes());
+                FbResponse? r = await this.roundTrip(p.ToBytes());
                 if (r != null) { r.Release(); }
                 this.transHandle = -1;
             }
@@ -610,7 +621,7 @@ public partial class FirebirdConnection : IDbConnection {
                 FbBuf p = new FbBuf();
                 p.Int(FbOp.DETACH);
                 p.Int(this.dbHandle);
-                FbResponse r = await this.roundTrip(p.ToBytes());
+                FbResponse? r = await this.roundTrip(p.ToBytes());
                 if (r != null) { r.Release(); }
                 this.dbHandle = -1;
             }
@@ -623,7 +634,7 @@ public partial class FirebirdConnection : IDbConnection {
     // 直接关闭连接并释放底层套接字与原生缓冲。
     public void Close() {
         nint s = -1;
-        FbBytes ad = null;
+        FbBytes? ad = null;
         lock (this.syncLock) {
             this.connected = false;
             s = this.sock;

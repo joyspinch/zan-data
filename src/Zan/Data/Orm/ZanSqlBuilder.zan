@@ -8,8 +8,8 @@ namespace Zan.Data.Orm;
 // .UseConnection(db)
 // .Build();
 public class ZanSqlBuilder {
-    public IDbConnection conn;
-    public DbPool pool;
+    public IDbConnection? conn;
+    public DbPool? pool;
     public int provider;
     public string connectionString;
     public bool autoSyncStructure;
@@ -22,17 +22,17 @@ public class ZanSqlBuilder {
         this.autoSyncStructure = false;
     }
 
-    public ZanSqlBuilder UseConnection(IDbConnection conn) {
+    public ZanSqlBuilder UseConnection(IDbConnection? conn) {
         this.conn = conn;
         return this;
     }
 
-    public ZanSqlBuilder UsePool(DbPool pool) {
+    public ZanSqlBuilder UsePool(DbPool? pool) {
         this.pool = pool;
         return this;
     }
 
-    public ZanSqlBuilder UseConnectionString(int provider, string connectionString) {
+    public ZanSqlBuilder UseConnectionString(int provider, string? connectionString) {
         this.provider = provider;
         this.connectionString = connectionString != null ? connectionString : "";
         return this;
@@ -44,14 +44,16 @@ public class ZanSqlBuilder {
     }
 
     public IZanSql Build() {
-        if (this.conn != null) {
-            return new ZanSql(this.conn);
+        IDbConnection? existingConn = this.conn;
+        if (existingConn != null) {
+            return new ZanSql(existingConn);
         }
-        if (this.pool != null) {
-            return new ZanSql(this.pool);
+        DbPool? existingPool = this.pool;
+        if (existingPool != null) {
+            return new ZanSql(existingPool);
         }
         if (this.connectionString != null && this.connectionString.Length > 0) {
-            IDbConnection c = DbDriverRegistry.Open(this.provider, this.connectionString);
+            IDbConnection? c = DbDriverRegistry.Open(this.provider, this.connectionString);
             if (c != null) {
                 return new ZanSql(c);
             }

@@ -6,7 +6,7 @@ public class DbResult {
     public List<DbRow> rows;
     public List<string> columnNames;
     public int columnCount;
-    public Dict<string, int> colMap;
+    public Dict<string, int>? colMap;
     internal List<DbCell> flatCells;
     internal List<string> flatTexts;
     internal int flatRowCount;
@@ -18,8 +18,8 @@ public class DbResult {
         this.columnNames = new List<string>();
         this.columnCount = 0;
         this.colMap = null;
-        this.flatCells = null;
-        this.flatTexts = null;
+        this.flatCells = new List<DbCell>();
+        this.flatTexts = new List<string>();
         this.flatRowCount = 0;
         this.flatStride = 0;
         this.useFlat = false;
@@ -397,16 +397,18 @@ public class DbResult {
     // 按列名获取列索引。内部带有懒加载字典索引缓存，将大数据量高频调用从 O(N) 线性扫描降为 O(1)。
     public int GetColumnIndex(string name) {
         if (name == null) { return -1; }
-        if (this.colMap == null) {
-            this.colMap = new Dict<string, int>();
+        Dict<string, int>? cm = this.colMap;
+        if (cm == null) {
+            cm = new Dict<string, int>();
             for (int i = 0; i < this.columnNames.Count; i = i + 1) {
-                if (!this.colMap.ContainsKey(this.columnNames[i])) {
-                    this.colMap.Add(this.columnNames[i], i);
+                if (!cm.ContainsKey(this.columnNames[i])) {
+                    cm.Add(this.columnNames[i], i);
                 }
             }
+            this.colMap = cm;
         }
         int idx = 0;
-        return this.colMap.TryGetValue(name, out idx) ? idx : -1;
+        return cm.TryGetValue(name, out idx) ? idx : -1;
     }
 
     // 获取指定索引处的列名。
@@ -434,7 +436,7 @@ public class DbResult {
     }
 
     // 返回指定索引处的只读行实体（零列表克隆，大数据量循环极速读取推荐）。
-    public DbRow RowAt(int index) {
+    public DbRow? RowAt(int index) {
         if (this.useFlat) {
             if (index >= 0 && index < this.flatRowCount) {
                 return new DbRow(this.flatCells, this.flatTexts, index * this.flatStride, this.flatStride);

@@ -7,6 +7,7 @@ namespace Zan.Data.Firebird;
 // 协议中充满零字节（每个整数都是 4 字节大端），因此
 // 二进制数据必须携带显式长度。
 public class FbBytes {
+    private static byte[] emptyData = new byte[0];
     public byte[] data;
     public int len;
 
@@ -115,7 +116,7 @@ public class FbBytes {
 
     // 丢弃缓冲区以便立即回收。
     public void Release() {
-        this.data = null;
+        this.data = FbBytes.emptyData;
         this.len = 0;
     }
 }

@@ -5,10 +5,12 @@ using Zan.Linq;
 namespace Zan.Data.Orm;
 
 public class Update {
-    public IDbExecutor db;
+    private static List<string> emptyStringList = new List<string>();
+
+    public IDbExecutor? db;
     public Meta meta;
     public string tbl;
-    private IRows src;
+    private IRows? src;
     private List<string> only;
     private List<string> skip;
     private StringBuilder setBuf;
@@ -18,14 +20,14 @@ public class Update {
     private bool on;
 
     // 构造；统一经 <see cref="Create"/> 或直接创建。only/skip 按需懒分配。
-    public Update(IDbExecutor db, Meta meta) {
+    public Update(IDbExecutor? db, Meta meta) {
         if (meta == null) { throw new ArgumentNullException("meta"); }
         this.db = db;
         this.meta = meta;
         this.tbl = meta.Table;
         this.src = null;
-        this.only = null;
-        this.skip = null;
+        this.only = Update.emptyStringList;
+        this.skip = Update.emptyStringList;
         this.setBuf = new StringBuilder(128);
         this.sp = new DbParams();
         this.whereBuf = new StringBuilder(128);
@@ -34,7 +36,7 @@ public class Update {
     }
 
     // 为实体创建一个空 UPDATE 构造器。
-    public static Update Create(IDbExecutor db, Meta meta) {
+    public static Update Create(IDbExecutor? db, Meta meta) {
         return new Update(db, meta);
     }
 
@@ -43,13 +45,15 @@ public class Update {
         Update copy = new Update(this.db, this.meta);
         copy.tbl = this.tbl;
         copy.src = this.src;
-        if (this.only != null && this.only.Count > 0) {
-            copy.only = new List<string>();
-            copy.only.AddRange(this.only);
+        if (this.only.Count > 0) {
+            List<string> co = new List<string>();
+            co.AddRange(this.only);
+            copy.only = co;
         }
-        if (this.skip != null && this.skip.Count > 0) {
-            copy.skip = new List<string>();
-            copy.skip.AddRange(this.skip);
+        if (this.skip.Count > 0) {
+            List<string> cs = new List<string>();
+            cs.AddRange(this.skip);
+            copy.skip = cs;
         }
         if (this.setBuf.Length > 0) { copy.setBuf.Append(this.setBuf.ToString()); }
         Dialect.CopyInto(this.sp, copy.sp);
@@ -91,16 +95,16 @@ public class Update {
     public void AsTable(string t) { this.tbl = QueryBuilder.RequireIdent(t); }
     // 只更新该列（与 Skip 互斥语义，可多次调用，列名经元数据校验）。
     public void Only(string c) {
-        if (this.only == null) { this.only = new List<string>(); }
+        if (this.only == Update.emptyStringList) { this.only = new List<string>(); }
         this.only.Add(this.meta.Require(c));
     }
     // 跳过该列（可多次调用，列名经元数据校验）。
     public void Skip(string c) {
-        if (this.skip == null) { this.skip = new List<string>(); }
+        if (this.skip == Update.emptyStringList) { this.skip = new List<string>(); }
         this.skip.Add(this.meta.Require(c));
     }
     // 实体整体更新的值来源（取第一行）。
-    public void SetSource(IRows rows) { this.src = rows; }
+    public void SetSource(IRows? rows) { this.src = rows; }
     // 条件开关：false 期间 W/P* 收集的片段全部失效（ORM 内部
     // 按条件组合调用，应用层一般不直接用）。
     public void CondBegin(bool c) { this.on = c; }
@@ -108,7 +112,8 @@ public class Update {
     public void CondEnd() { this.on = true; }
 
     public int Provider() {
-        if (this.db != null) { return this.db.GetProvider(); }
+        IDbExecutor? exec = this.db;
+        if (exec != null) { return exec.GetProvider(); }
         return DbProvider.SQLite;
     }
 
@@ -118,8 +123,8 @@ public class Update {
 
     // 该列是否进 SET：Only 优先，其次非 Skip。
     public bool Use(string c) {
-        if (this.only != null && this.only.Count > 0) { return Dialect.Has(this.only, c); }
-        if (this.skip == null || this.skip.Count == 0) { return true; }
+        if (this.only.Count > 0) { return Dialect.Has(this.only, c); }
+        if (this.skip.Count == 0) { return true; }
         return !Dialect.Has(this.skip, c);
     }
 
@@ -212,7 +217,7 @@ public class Update {
         this.AppendSetExpr(this.RequireCol(c), expr, this.meta);
     }
 
-    private void AppendSetExpr(string col, ExprNode expr, Meta mapping) {
+    private void AppendSetExpr(string col, ExprNode expr, Meta? mapping) {
         int p = this.Provider();
         string rendered = ExprSql.Render(expr, this.sp, p, false, mapping);
         if (this.setBuf.Length > 0) { this.setBuf.Append(", "); }
@@ -269,7 +274,7 @@ public class Update {
         int n = v.Count();
         for (int i = 0; i < n; i = i + 1) {
             string name = v.NameAt(i);
-            Col col = this.meta.Find(name);
+            Col? col = this.meta.Find(name);
             if (col == null) {
                 throw new Exception(this.meta.Table + " has no column: " + name);
             }
@@ -307,11 +312,11 @@ public class Update {
         ExprSql.BindTree(this.meta, n);
     }
 
-    public Col ColByField(string f) {
+    public Col? ColByField(string f) {
         return Update.FindColByField(this.meta, f);
     }
 
-    internal static Col FindColByField(Meta meta, string f) {
+    internal static Col? FindColByField(Meta meta, string f) {
         for (int i = 0; i < meta.Cols.Count; i = i + 1) {
             Col c = meta.Cols[i];
             if (c.Field == f) { return c; }
@@ -326,7 +331,7 @@ public class Update {
         int n = v.Count();
         for (int i = 0; i < n; i = i + 1) {
             string name = v.NameAt(i);
-            Col col = this.meta.Find(name);
+            Col? col = this.meta.Find(name);
             if (col == null) {
                 throw new Exception(this.meta.Table + " has no column: " + name);
             }
@@ -433,7 +438,7 @@ public class Update {
     public void WhereLike(string c, string v) {
         if (!this.on) { return; }
         int p = this.Provider();
-        string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, p == DbProvider.SqlServer);
+        string pat = ExprSql.EscapeLikeWrappedWith(v != null ? v : "", 3, 33, p == DbProvider.SqlServer) ?? "";
         this.AppendWhereCmpCol(p, this.RequireCol(c), " LIKE ? ESCAPE '!'");
         this.wp.Add(pat);
     }
@@ -603,8 +608,8 @@ public class Update {
     // 任意；定位列取实体主键（含复合主键），没有主键则无法定位、
     // 什么也不做。
     public void ApplySource() {
-        if (this.src == null) { return; }
-        IRows o = this.src;
+        IRows? o = this.src;
+        if (o == null) { return; }
         this.src = null;
         if (o.RowCount() == 0) { return; }
         this.AppendSource(o, null);
@@ -621,7 +626,7 @@ public class Update {
         return sql;
     }
 
-    private void AppendSource(IRows o, List<Col> order) {
+    private void AppendSource(IRows? o, List<Col>? order) {
         if (this.meta.PkCol() == null) { return; }
         int p = this.Provider();
         int colCount = this.meta.Cols.Count;
@@ -629,7 +634,7 @@ public class Update {
             Col c = this.meta.Cols[i];
             if (c.IsPk || !this.Use(c.Col)) { continue; }
             if (order != null) { order.Add(c); }
-            else { o.BindCol(0, c, this.sp); }
+            else if (o != null) { o.BindCol(0, c, this.sp); }
             this.AppendSetCol(p, c.Col);
         }
         for (int i = 0; i < colCount; i = i + 1) {
@@ -637,7 +642,7 @@ public class Update {
             if (!c.IsPk) { continue; }
             this.AppendWhereEqCol(p, c.Col);
             if (order != null) { order.Add(c); }
-            else { o.BindCol(0, c, this.wp); }
+            else if (o != null) { o.BindCol(0, c, this.wp); }
         }
     }
 
@@ -668,8 +673,9 @@ public class Update {
     }
 
     private IDbExecutor RequireDb() {
-        if (this.db == null) { throw new InvalidOperationException("Update executor is null"); }
-        return this.db;
+        IDbExecutor? exec = this.db;
+        if (exec == null) { throw new InvalidOperationException("Update executor is null"); }
+        return exec;
     }
 
     private DbParams CombinedParams() {

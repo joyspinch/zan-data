@@ -17,7 +17,7 @@ public interface IZanSql : IDbExecutor, IDisposable {
     async IUnitOfWork CreateUnitOfWorkAsync();
 
     // 借出或打开一个底层数据库连接。
-    IDbConnection OpenConnection();
+    IDbConnection? OpenConnection();
 
     // 释放 ZanSql 占用的连接或池资源。
     void Dispose();
@@ -25,7 +25,7 @@ public interface IZanSql : IDbExecutor, IDisposable {
 
 public interface IUnitOfWork : IDbExecutor, IDisposable {
     // 获取工作单元持有的底层连接。
-    IDbConnection GetConnection();
+    IDbConnection? GetConnection();
     // 提交事务。
     void Commit();
     // 回滚事务。
@@ -59,7 +59,7 @@ public interface IRows {
 }
 
 public class AopProvider {
-    public Action<AuditValueEventArgs> handler;
+    public Action<AuditValueEventArgs>? handler;
     private object syncLock;
 
     public AopProvider() {
@@ -67,13 +67,13 @@ public class AopProvider {
         this.syncLock = new object();
     }
 
-    public void SetAuditValueHandler(Action<AuditValueEventArgs> handler) {
+    public void SetAuditValueHandler(Action<AuditValueEventArgs>? handler) {
         lock (this.syncLock) { this.handler = handler; }
     }
 
-    public void Audit(AuditValueEventArgs e) {
+    public void Audit(AuditValueEventArgs? e) {
         if (e == null) { return; }
-        Action<AuditValueEventArgs> h = null;
+        Action<AuditValueEventArgs>? h = null;
         lock (this.syncLock) { h = this.handler; }
         if (h != null) {
             h(e);
