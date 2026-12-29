@@ -59,10 +59,6 @@ APK packaging. For example, SQLitePCLRaw's Android SQLCipher builds use
 stages these files from a locally supplied AAR or NuGet package. See the
 `device checks` (`github:joyspinch/zan-lang`: `docs/DRIVER_PLATFORM_AUDIT.md`) for commands.
 
-`ZanStore` and `ZanDatabase` implement native AES-256-GCM file encryption.
-See [ZanDb encryption and backups](src/Zan/Data/ZanDb/README.md#文件加密与备份)
-for key handling, migration and recovery.
-
 ### Namespaces
 
 - `Zan.Data` — `DbConnection` / `DbPool` / `DbResult` core, connector and
@@ -88,11 +84,9 @@ for key handling, migration and recovery.
   `OdbcConnector`.
 - `Zan.Data.Redis` — client and connection pool.
 - `Zan.Data.Search` — BM25 full-text index (`Bm25Index`) and the
-  CJK-aware `TextTokenizer`, with JSON state export/import. ZanDb collection
+  CJK-aware `TextTokenizer`, with JSON state export/import. Zan.Cube collection
   search and Zan.Ai retrieval build on it. (Moved here from Zan.Text so that
   Zan.Text no longer depends on Zan.Json.)
-- `Zan.Data.ZanDb` — embedded pure-Zan document/KV store (no native
-  dependencies).
 - `Zan.Data.Excel` — Xlsx spreadsheet reader.
 
 Server-shaped code pulls these namespaces on demand exactly as before; a
