@@ -18,7 +18,7 @@ public class ExprSql {
     // 将常量节点渲染为文本（用于组装 LIKE 模式）。
     public static string EvalText(ExprNode n) {
         if (n == null) { throw new NotSupportedException("SQL expression requires a constant value"); }
-        if (n.Kind == 1 && n.TVal == 2 && n.SVal != null) { return n.SVal; }
+        if (n.Kind == 1 && n.TVal == 2 && n.SVal != null) { return n.SVal!; }
         if (n.Kind == 1 && n.TVal == 0) { return Convert.ToString(n.IVal); }
         if (n.Kind == 1 && n.TVal == 5) { return Convert.ToString(n.LVal); }
         throw new NotSupportedException("SQL LIKE requires a text or integer constant");
@@ -26,7 +26,7 @@ public class ExprSql {
 
     // 显式 null 和值为 null 的字符串常量在 SQL 中等价。等值比较必须译
     // IS [NOT] NULL——SQL 三值逻辑下 `= NULL` 永不命中。
-    public static bool IsNullConst(ExprNode n) {
+    public static bool IsNullConst(ExprNode? n) {
         return n != null && n.Kind == 1 && (n.TVal == 4 || (n.TVal == 2 && n.SVal == null));
     }
 
@@ -140,7 +140,7 @@ public class ExprSql {
         for (int i = 0; i < members.Count; i++) { members[i].Name = names[i]; }
     }
 
-    private static void CollectMembers(Meta meta, ExprNode n, List<ExprNode> members, List<string> names,
+    private static void CollectMembers(Meta meta, ExprNode? n, List<ExprNode> members, List<string> names,
                                        int depth, ref int remaining) {
         if (n == null) { return; }
         ExprSql.CheckVisit(depth, ref remaining);
@@ -154,7 +154,7 @@ public class ExprSql {
             return;
         }
         ExprSql.CollectMembers(meta, n.A, members, names, depth + 1, ref remaining);
-        ExprSql.CollectMembers(meta, n.B, members, names, depth + 1, ref remaining);
+        ExprSql.CollectMembers(meta, n.B!, members, names, depth + 1, ref remaining);
     }
 
     private static void CheckVisit(int depth, ref int remaining) {
@@ -165,13 +165,13 @@ public class ExprSql {
         }
     }
 
-    private static int Measure(ExprNode n, int provider, bool useAlias, Meta? meta) {
+    private static int Measure(ExprNode? n, int provider, bool useAlias, Meta? meta) {
         int remaining = ExprSql.MAX_VISITS;
         return ExprSql.ValidateAndMeasure(n, 0, provider, useAlias, meta, ref remaining);
     }
 
     // 单遍校验并测量精确字节数（provider < 0 表示遗留未转义兼容模式；provider >= 0 表示跨库方言引号模式）。
-    private static int ValidateAndMeasure(ExprNode n, int depth, int provider, bool useAlias, Meta? meta, ref int remaining) {
+    private static int ValidateAndMeasure(ExprNode? n, int depth, int provider, bool useAlias, Meta? meta, ref int remaining) {
         if (n == null) { throw new NotSupportedException("SQL expression is missing a node"); }
         ExprSql.CheckVisit(depth, ref remaining);
         int kind = n.Kind;
@@ -185,10 +185,10 @@ public class ExprSql {
                 || op == "*" || op == "/" || op == "%") { overhead = 5; }
             else { throw new NotSupportedException("Unsupported SQL operator: " + op); }
             int left = ValidateAndMeasure(n.A, depth + 1, provider, useAlias, meta, ref remaining);
-            int right = ValidateAndMeasure(n.B, depth + 1, provider, useAlias, meta, ref remaining);
+            int right = ValidateAndMeasure(n.B!, depth + 1, provider, useAlias, meta, ref remaining);
             if (op == "==" || op == "!=") {
                 bool la = ExprSql.IsNullConst(n.A);
-                bool lb = ExprSql.IsNullConst(n.B);
+                bool lb = ExprSql.IsNullConst(n.B!);
                 if (la && lb) { return 3; }
                 if (la || lb) { return (op == "==" ? 10 : 14) + (la ? right : left); }
             }
@@ -233,13 +233,13 @@ public class ExprSql {
             if (n.TVal < 0 || n.TVal > 5) { throw new NotSupportedException("Unsupported SQL constant type"); }
             return 1;
         }
-        if (kind == 4) { return ValidateAndMeasure(n.A, depth + 1, provider, useAlias, meta, ref remaining); }
-        if (kind == 5) { return 6 + ValidateAndMeasure(n.A, depth + 1, provider, useAlias, meta, ref remaining); }
+        if (kind == 4) { return ValidateAndMeasure(n.A!, depth + 1, provider, useAlias, meta, ref remaining); }
+        if (kind == 5) { return 6 + ValidateAndMeasure(n.A!, depth + 1, provider, useAlias, meta, ref remaining); }
         if (kind == 3) {
             string fn = n.Name;
             if (fn == "StartsWith" || fn == "EndsWith" || fn == "Contains") {
-                int recvLen = ValidateAndMeasure(n.A, depth + 1, provider, useAlias, meta, ref remaining);
-                ExprNode arg = n.B;
+                int recvLen = ValidateAndMeasure(n.A!, depth + 1, provider, useAlias, meta, ref remaining);
+                ExprNode? arg = n.B;
                 if (arg == null) { throw new NotSupportedException("SQL expression requires a constant value"); }
                 if (!(arg.Kind == 1 && ((arg.TVal == 2 && arg.SVal != null) || arg.TVal == 0 || arg.TVal == 5))) {
                     throw new NotSupportedException("SQL LIKE requires a text or integer constant");
@@ -248,18 +248,18 @@ public class ExprSql {
             }
             if (fn == "Coalesce") {
                 // "COALESCE(" (9) + a + ", " (2) + b + ")" (1) = 12 + a + b
-                return 12 + ValidateAndMeasure(n.A, depth + 1, provider, useAlias, meta, ref remaining)
-                          + ValidateAndMeasure(n.B, depth + 1, provider, useAlias, meta, ref remaining);
+                return 12 + ValidateAndMeasure(n.A!, depth + 1, provider, useAlias, meta, ref remaining)
+                          + ValidateAndMeasure(n.B!, depth + 1, provider, useAlias, meta, ref remaining);
             }
             if (fn == "CaseWhen") {
-                ExprNode branches = n.B;
+                ExprNode? branches = n.B;
                 if (branches == null || branches.Kind != 2 || branches.Name != ":") {
                     throw new NotSupportedException("SQL CaseWhen requires then/else pair");
                 }
                 // "(CASE WHEN " (11) + cond + " THEN " (6) + then + " ELSE " (6) + else + " END)" (5) = 28 + ...
-                return 28 + ValidateAndMeasure(n.A, depth + 1, provider, useAlias, meta, ref remaining)
-                          + ValidateAndMeasure(branches.A, depth + 1, provider, useAlias, meta, ref remaining)
-                          + ValidateAndMeasure(branches.B, depth + 1, provider, useAlias, meta, ref remaining);
+                return 28 + ValidateAndMeasure(n.A!, depth + 1, provider, useAlias, meta, ref remaining)
+                          + ValidateAndMeasure(branches.A!, depth + 1, provider, useAlias, meta, ref remaining)
+                          + ValidateAndMeasure(branches.B!, depth + 1, provider, useAlias, meta, ref remaining);
             }
         }
         throw new NotSupportedException("Unsupported SQL expression: " + (n.Name != null ? n.Name : ""));
@@ -271,7 +271,7 @@ public class ExprSql {
     }
 
     // 零 ref/out 单遍快路径：-1 表示非法节点（交 Validate 抛原异常），-2 表示超出当前缓冲需精确测量重跑。
-    private static int RenderFast(ExprNode n, byte[] buf, int cap, int pos, List<DbParam> items,
+    private static int RenderFast(ExprNode? n, byte[] buf, int cap, int pos, List<DbParam> items,
                                   int depth, int provider, bool useAlias, Meta? meta) {
         if (n == null || depth > ExprSql.MAX_DEPTH) { return -1; }
         int kind = n.Kind;
@@ -290,7 +290,7 @@ public class ExprSql {
                     if (pos + 6 > cap) { return -2; }
                     buf[pos] = 32; buf[pos + 1] = 65; buf[pos + 2] = 78; buf[pos + 3] = 68; buf[pos + 4] = 32;
                     pos = pos + 5;
-                    pos = ExprSql.RenderFast(n.B, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                    pos = ExprSql.RenderFast(n.B!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                     if (pos < 0) { return pos; }
                     if (pos + 1 > cap) { return -2; }
                     buf[pos] = 41;
@@ -299,20 +299,20 @@ public class ExprSql {
                 if (c0 == 124 && c1 == 124) {
                     if (pos + 6 > cap) { return -2; }
                     buf[pos] = 40; pos = pos + 1;
-                    pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                    pos = ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                     if (pos < 0) { return pos; }
                     if (pos + 5 > cap) { return -2; }
                     buf[pos] = 32; buf[pos + 1] = 79; buf[pos + 2] = 82; buf[pos + 3] = 32;
                     pos = pos + 4;
-                    pos = ExprSql.RenderFast(n.B, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                    pos = ExprSql.RenderFast(n.B!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                     if (pos < 0) { return pos; }
                     if (pos + 1 > cap) { return -2; }
                     buf[pos] = 41;
                     return pos + 1;
                 }
                 if (c1 == 61 && (c0 == 61 || c0 == 33)) {
-                    ExprNode na = n.A;
-                    ExprNode nb = n.B;
+                    ExprNode? na = n.A;
+                    ExprNode? nb = n.B;
                     if (na == null || nb == null || depth == ExprSql.MAX_DEPTH) { return -1; }
                     bool la = ExprSql.IsNullConst(na);
                     bool lb = ExprSql.IsNullConst(nb);
@@ -360,12 +360,12 @@ public class ExprSql {
                 if (c1 == 61 && (c0 == 60 || c0 == 62)) {
                     if (pos + 6 > cap) { return -2; }
                     buf[pos] = 40; pos = pos + 1;
-                    pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                    pos = ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                     if (pos < 0) { return pos; }
                     if (pos + 5 > cap) { return -2; }
                     buf[pos] = 32; buf[pos + 1] = (byte)c0; buf[pos + 2] = 61; buf[pos + 3] = 32;
                     pos = pos + 4;
-                    pos = ExprSql.RenderFast(n.B, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                    pos = ExprSql.RenderFast(n.B!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                     if (pos < 0) { return pos; }
                     if (pos + 1 > cap) { return -2; }
                     buf[pos] = 41;
@@ -378,12 +378,12 @@ public class ExprSql {
                 if (c0 == 60 || c0 == 62 || c0 == 43 || c0 == 45 || c0 == 42 || c0 == 47 || c0 == 37) {
                     if (pos + 5 > cap) { return -2; }
                     buf[pos] = 40; pos = pos + 1;
-                    pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                    pos = ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                     if (pos < 0) { return pos; }
                     if (pos + 4 > cap) { return -2; }
                     buf[pos] = 32; buf[pos + 1] = (byte)c0; buf[pos + 2] = 32;
                     pos = pos + 3;
-                    pos = ExprSql.RenderFast(n.B, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                    pos = ExprSql.RenderFast(n.B!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                     if (pos < 0) { return pos; }
                     if (pos + 1 > cap) { return -2; }
                     buf[pos] = 41;
@@ -471,7 +471,7 @@ public class ExprSql {
             if (tv < 0 || tv > 5) { return -1; }
             if (pos + 1 > cap) { return -2; }
             if (tv == 2) {
-                string sv = n.SVal;
+                string? sv = n.SVal;
                 if (sv == null) { items.Add(new DbParam(DbParams.KindNull, "", 0L, 0.0)); }
                 else { items.Add(new DbParam(DbParams.KindText, sv, 0L, 0.0)); }
             } else if (tv == 3) {
@@ -498,34 +498,34 @@ public class ExprSql {
                 if (pos + 12 > cap) { return -2; }
                 Buffer.CopyString("COALESCE(", 0, buf, pos, 9);
                 pos = pos + 9;
-                pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                pos = ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 3 > cap) { return -2; }
                 buf[pos] = 44; buf[pos + 1] = 32;
                 pos = pos + 2;
-                pos = ExprSql.RenderFast(n.B, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                pos = ExprSql.RenderFast(n.B!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 1 > cap) { return -2; }
                 buf[pos] = 41;
                 return pos + 1;
             }
             if (fn == "CaseWhen") {
-                ExprNode branches = n.B;
+                ExprNode? branches = n.B;
                 if (branches == null || branches.Kind != 2 || branches.Name != ":") { return -1; }
                 if (pos + 28 > cap) { return -2; }
                 Buffer.CopyString("(CASE WHEN ", 0, buf, pos, 11);
                 pos = pos + 11;
-                pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                pos = ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 6 > cap) { return -2; }
                 Buffer.CopyString(" THEN ", 0, buf, pos, 6);
                 pos = pos + 6;
-                pos = ExprSql.RenderFast(branches.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                pos = ExprSql.RenderFast(branches.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 6 > cap) { return -2; }
                 Buffer.CopyString(" ELSE ", 0, buf, pos, 6);
                 pos = pos + 6;
-                pos = ExprSql.RenderFast(branches.B, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+                pos = ExprSql.RenderFast(branches.B!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
                 if (pos < 0) { return pos; }
                 if (pos + 5 > cap) { return -2; }
                 Buffer.CopyString(" END)", 0, buf, pos, 5);
@@ -536,11 +536,11 @@ public class ExprSql {
             else if (fn == "EndsWith") { wrap = 2; }
             else if (fn == "Contains") { wrap = 3; }
             else { return -1; }
-            pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+            pos = ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
             if (pos < 0) { return pos; }
-            ExprNode arg = n.B;
+            ExprNode? arg = n.B;
             if (arg == null) { return -1; }
-            string raw;
+            string? raw;
             if (arg.Kind == 1 && arg.TVal == 2 && arg.SVal != null) { raw = arg.SVal; }
             else if (arg.Kind == 1 && arg.TVal == 0) { raw = Convert.ToString(arg.IVal); }
             else if (arg.Kind == 1 && arg.TVal == 5) { raw = Convert.ToString(arg.LVal); }
@@ -561,18 +561,18 @@ public class ExprSql {
             if (pos + 6 > cap) { return -2; }
             buf[pos] = 78; buf[pos + 1] = 79; buf[pos + 2] = 84; buf[pos + 3] = 32; buf[pos + 4] = 40;
             pos = pos + 5;
-            pos = ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
+            pos = ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta);
             if (pos < 0) { return pos; }
             if (pos + 1 > cap) { return -2; }
             buf[pos] = 41;
             return pos + 1;
         }
-        if (kind == 4) { return ExprSql.RenderFast(n.A, buf, cap, pos, items, depth + 1, provider, useAlias, meta); }
+        if (kind == 4) { return ExprSql.RenderFast(n.A!, buf, cap, pos, items, depth + 1, provider, useAlias, meta); }
         return -1;
     }
 
     // 只在成功后交付 SQL。试写失败时先撤销本次参数，再做精确测量或报告错误。
-    internal static string Render(ExprNode n, DbParams ps, int provider, bool useAlias, Meta? meta) {
+    internal static string Render(ExprNode? n, DbParams ps, int provider, bool useAlias, Meta? meta) {
         if (ps == null) { throw new ArgumentNullException("ps"); }
         List<DbParam> items = ps.items;
         int savedParams = items.Count;

@@ -259,9 +259,9 @@ public partial class Select {
         this.W(cond);
     }
 
-    public void WExpr(ExprNode root) {
+    public void WExpr(ExprNode? root) {
         if (!this.on) { return; }
-        string rendered = ExprSql.Render(root, this.ps, this.Provider(), true, this.meta);
+        string rendered = ExprSql.Render(root!, this.ps, this.Provider(), true, this.meta);
         this.W(rendered);
     }
 

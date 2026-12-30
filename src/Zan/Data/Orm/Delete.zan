@@ -173,7 +173,7 @@ public class Delete {
     }
 
     // 表达式树下推到 DELETE WHERE 条件（编译期降级，零反射零装箱，跨库方言转义且不带 t. 别名）
-    public void WExpr(ExprNode root) {
+    public void WExpr(ExprNode? root) {
         if (!this.on) { return; }
         string rendered = ExprSql.Render(root, this.ps, this.Provider(), false, this.meta);
         this.AppendWhereRaw(rendered);
