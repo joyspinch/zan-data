@@ -68,7 +68,8 @@ public class Program {
             "a=fmtp:111 minptime=10\r\n" +
             "a=ptime:20\r\n" +
             "a=recvonly\r\n";
-        SdpMessage s1 = SdpMessage.Parse(wire);
+        SdpMessage? s1 = SdpMessage.Parse(wire);
+        if (s1 == null) { throw new Exception("sdp.p1 null"); }
         Console.WriteLine("sdp.p1=" + s1.connectionIp + "|" + s1.mediaType + "|" + Convert.ToString(s1.mediaPort)
             + "|" + Convert.ToString(s1.payloadType) + "|" + s1.codec + "|" + Convert.ToString(s1.sampleRate)
             + "|" + Convert.ToString(s1.attributes.Count) + "|" + s1.sessionName);

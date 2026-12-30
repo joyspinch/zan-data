@@ -60,7 +60,7 @@ class Users {
     }
 
     async AccUser Read(int id) {
-        return await this.AccUser.Read(id);
+        return await this.AccUser.ById(id);
     }
 
     async AccUser ByName(string name) {

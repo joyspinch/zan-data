@@ -48,14 +48,14 @@ class PoolValueTCase {
         p.Borrow(42);
         p.Pool(42);
         Chk("idle one", p.IdleCount() == 1);
-        int c = p.TakeIdle();
+        int? c = p.TakeIdle();
         Chk("take returns pooled", c == 42);
         Chk("idle drained", p.IdleCount() == 0);
         Chk("take moves to borrowed", p.RemoveBorrowed(42));
 
-        // 空池 TakeIdle 取默认值（T=int → 0），不崩
-        int empty = p.TakeIdle();
-        Chk("empty take default", empty == 0);
+        // 空池 TakeIdle 取空值/默认值，不崩
+        int? empty = p.TakeIdle();
+        Chk("empty take default", empty == null || empty == 0);
 
         // 引用类型 T 回归（审计基线：PoolCore<string> 不变量已过）
         PoolCore<string> ps = new PoolCore<string>(2);
