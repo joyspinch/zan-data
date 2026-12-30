@@ -1,7 +1,5 @@
 using System;
-using System.IO;
 using System.Text;
-using Zan.IO.Compression;
 namespace Zan.Data.Excel;
 
 public class Xlsx {

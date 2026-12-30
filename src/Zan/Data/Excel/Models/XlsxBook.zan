@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using Zan.IO.Compression;
 namespace Zan.Data.Excel;
 
@@ -1189,6 +1188,11 @@ public class XlsxBook {
         NativeMemory.Copy(bp + (nint)pos, (nint)"</worksheet>", 12);
         pos = pos + 12;
 
+        return XlsxBook.AssembleWorksheetXml(s, rowCount, mc, trackWidths, widths, rbuf, bp, pos);
+    }
+
+    private static byte[] AssembleWorksheetXml(XlsxSheet? s, int rowCount, int mc, bool trackWidths,
+                                               int[] widths, byte[] rbuf, nint bp, int pos) {
         // 拼装头部（<?xml ...><sheetViews>...<cols>...</cols>）并与 body 一次合成最终字节数组。
         long headCapL = 512L + (long)mc * 80L;
         if (headCapL > 2147483591L) {

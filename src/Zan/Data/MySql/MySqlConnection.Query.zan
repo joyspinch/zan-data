@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Interop;
 using Zan.Data;
 
 namespace Zan.Data.MySql;
@@ -59,98 +58,23 @@ public partial class MySqlConnection : IDbConnection {
         }
         int firstLen = this.lastLen;
         int b0 = first[0] & 255;
-        if (b0 == 255) {
-            int code = firstLen >= 3 ? ((first[1]&255)|((first[2]&255)<<8)) : 0;
-            this.lastError = "err " + Convert.ToString(code) + ": "
-                + (firstLen > 9 ? MySqlWire.BytesToStr(first, 9, firstLen - 9) : "");
-            this.hadError = true;
-            this.lastNumber = code;
-            this.fail();
-        }
+        if (b0 == 255) { this.failErrPacket(first, firstLen); }
         if (b0 == 0 || b0 == 254) {
             // OK 包（无结果集）：偏移 1 处的 lenenc 整数即受影响行数。
             int p = 1;
             this.lastAffected = (int)MySqlWire.ReadLenencBounded(first, firstLen, ref p);
             return result;
         }
-        // 结果集：首个数据包为列数（lenenc）。
-        int pcc = 0;
-        long ncolsL = MySqlWire.ReadLenencBounded(first, firstLen, ref pcc);
-        if (ncolsL < 0 || ncolsL > 65535) {
-            this.lastError = "invalid column count";
-            this.hadError = true;
-            this.connected = false;
-            this.fail();
-        }
-        int ncols = (int)ncolsL;
-        result.SetColumnCount(ncols);
+        int ncols = await this.readResultColumnsAsync(first, firstLen, result);
         List<int> colTypes = this.colTypesScratch;
-        if (colTypes == null) { colTypes = new List<int>(); this.colTypesScratch = colTypes; } else { colTypes.Clear(); }
         List<int> colFlags = this.colFlagsScratch;
-        if (colFlags == null) { colFlags = new List<int>(); this.colFlagsScratch = colFlags; } else { colFlags.Clear(); }
-        int c = 0;
-        for (; c < ncols; c = c + 1) {
-            byte[] cd = this.tryReadPacketFromPipe(out fastSt);
-            if (fastSt == 0) { cd = await this.readPacketPooled(); }
-            if (cd.Length == 0 || this.lastLen < 0) {
-                this.lastError = "truncated column definition";
-                this.hadError = true;
-                this.connected = false;
-                this.fail();
-            }
-            int cdLen = this.lastLen;
-            int p = 0;
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // catalog
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // schema
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // table
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // org_table
-            result.AddColumnName(MySqlWire.ReadLenencStrBounded(cd, cdLen, ref p));  // name
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // org_name
-            MySqlWire.ReadLenencBounded(cd, cdLen, ref p);  // 定长字段标记（0x0c）
-            if (p + 9 > cdLen) {
-                this.lastError = "truncated column definition";
-                this.hadError = true;
-                this.connected = false;
-                this.fail();
-            }
-            colTypes.Add(cd[p + 6] & 255);  // 字符集 2 + 长度 4
-            colFlags.Add((cd[p+7]&255) | ((cd[p+8]&255) << 8));
-        }
-        byte[] colEof = this.tryReadPacketFromPipe(out fastSt);
-        if (fastSt == 0) { colEof = await this.readPacketPooled(); }  // 结束列定义的 EOF
-        if (colEof.Length == 0 || this.lastLen < 0) {
-            this.lastError = "truncated column EOF packet";
-            this.hadError = true;
-            this.connected = false;
-            this.fail();
-        }
-        if (this.lastLen >= 1 && (colEof[0] & 255) == 255) {
-            int code = this.lastLen >= 3 ? ((colEof[1] & 255) | ((colEof[2] & 255) << 8)) : 0;
-            this.lastError = "err " + Convert.ToString(code) + ": "
-                + (this.lastLen > 9 ? MySqlWire.BytesToStr(colEof, 9, this.lastLen - 9) : "");
-            this.hadError = true;
-            this.lastNumber = code;
-            this.fail();
-        }
         int rowCount = 0;
         while (true) {
             byte[] row = this.tryReadPacketFromPipe(out fastSt);
             if (fastSt == 0) { row = await this.readPacketPooled(); }
-            if (row.Length == 0 || this.lastLen < 0) {
-                this.lastError = "unexpected EOF while reading result rows";
-                this.hadError = true;
-                this.connected = false;
-                this.fail();
-            }
+            if (row.Length == 0 || this.lastLen < 0) { this.failDisconnect("unexpected EOF while reading result rows"); }
             int rowLen = this.lastLen;
-            if (rowLen >= 1 && (row[0] & 255) == 255) {
-                int code = rowLen >= 3 ? ((row[1] & 255) | ((row[2] & 255) << 8)) : 0;
-                this.lastError = "err " + Convert.ToString(code) + ": "
-                    + (rowLen > 9 ? MySqlWire.BytesToStr(row, 9, rowLen - 9) : "");
-                this.hadError = true;
-                this.lastNumber = code;
-                this.fail();
-            }
+            if (rowLen >= 1 && (row[0] & 255) == 255) { this.failErrPacket(row, rowLen); }
             if (this.isEof(row)) { break; }
             int p = 0;
             bool flat = result.BeginFlatRow(ncols);
@@ -161,7 +85,7 @@ public partial class MySqlConnection : IDbConnection {
                 cells.Reserve(ncols);
                 texts.Reserve(ncols);
             }
-            c = 0;
+            int c = 0;
             while (c < ncols) {
                 if (p >= rowLen) {
                     if (flat) { result.RollbackFlatRow(mark); }
@@ -302,34 +226,65 @@ public partial class MySqlConnection : IDbConnection {
         return ReadBinValueBounded(buf, blen, ref p, type, flags);
     }
 
+    private void failDisconnect(string msg) {
+        this.lastError = msg;
+        this.hadError = true;
+        this.connected = false;
+        this.fail();
+    }
+
+    private void failErrPacket(byte[] pkt, int pktLen) {
+        int code = pktLen >= 3 ? ((pkt[1] & 255) | ((pkt[2] & 255) << 8)) : 0;
+        this.lastError = "err " + Convert.ToString(code) + ": "
+            + (pktLen > 9 ? MySqlWire.BytesToStr(pkt, 9, pktLen - 9) : "");
+        this.hadError = true;
+        this.lastNumber = code;
+        this.fail();
+    }
+
+    private async int readResultColumnsAsync(byte[] first, int firstLen, DbResult result) {
+        int pcc = 0;
+        long ncolsL = MySqlWire.ReadLenencBounded(first, firstLen, ref pcc);
+        if (ncolsL < 0 || ncolsL > 65535) { this.failDisconnect("invalid column count"); }
+        int ncols = (int)ncolsL;
+        result.SetColumnCount(ncols);
+        List<int> colTypes = this.colTypesScratch;
+        if (colTypes == null) { colTypes = new List<int>(); this.colTypesScratch = colTypes; } else { colTypes.Clear(); }
+        List<int> colFlags = this.colFlagsScratch;
+        if (colFlags == null) { colFlags = new List<int>(); this.colFlagsScratch = colFlags; } else { colFlags.Clear(); }
+        int fastSt = 0;
+        for (int c = 0; c < ncols; c = c + 1) {
+            byte[] cd = this.tryReadPacketFromPipe(out fastSt);
+            if (fastSt == 0) { cd = await this.readPacketPooled(); }
+            if (cd.Length == 0 || this.lastLen < 0) { this.failDisconnect("truncated column definition"); }
+            int cdLen = this.lastLen;
+            int p = 0;
+            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // catalog
+            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // schema
+            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // table
+            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // org_table
+            result.AddColumnName(MySqlWire.ReadLenencStrBounded(cd, cdLen, ref p));  // name
+            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // org_name
+            MySqlWire.ReadLenencBounded(cd, cdLen, ref p);  // 定长字段标记（0x0c）
+            if (p + 9 > cdLen) { this.failDisconnect("truncated column definition"); }
+            colTypes.Add(cd[p + 6] & 255);  // 字符集 2 + 长度 4
+            colFlags.Add((cd[p + 7] & 255) | ((cd[p + 8] & 255) << 8));
+        }
+        byte[] colEof = this.tryReadPacketFromPipe(out fastSt);
+        if (fastSt == 0) { colEof = await this.readPacketPooled(); }
+        if (colEof.Length == 0 || this.lastLen < 0) { this.failDisconnect("truncated column EOF packet"); }
+        if (this.lastLen >= 1 && (colEof[0] & 255) == 255) { this.failErrPacket(colEof, this.lastLen); }
+        return ncols;
+    }
+
     internal static string ReadBinValueBounded(string buf, int blen, ref int p, int type, int flags) {
         bool uns = (flags & 32) != 0;
         if (buf == null || blen < 0 || p < 0 || p > blen) { return ""; }
-        if (type == 1) {
-            if (p + 1 > blen) { p = blen; return "0"; }
-            int v = buf[p] & 255; p = p + 1;
-            if (!uns && v > 127) { v = v - 256; }
-            return Convert.ToString(v);
-        }
-        if (type == 2 || type == 13) {
-            if (p + 2 > blen) { p = blen; return "0"; }
-            int v = (buf[p]&255) | ((buf[p+1]&255) << 8); p = p + 2;
-            if (!uns && v > 32767) { v = v - 65536; }
-            return Convert.ToString(v);
-        }
-        if (type == 3 || type == 9) {
-            if (p + 4 > blen) { p = blen; return "0"; }
-            long v = (long)(buf[p]&255) | ((long)(buf[p+1]&255)<<8)
-                   | ((long)(buf[p+2]&255)<<16) | ((long)(buf[p+3]&255)<<24);
-            p = p + 4;
-            if (!uns && v > 2147483647) { v = v - 4294967296; }
-            return Convert.ToString(v);
+        if (type == 1 || type == 2 || type == 3 || type == 9 || type == 13) {
+            return Convert.ToString(ReadBinLongBounded(buf, blen, ref p, type, flags));
         }
         if (type == 8) {
-            if (p + 8 > blen) { p = blen; return "0"; }
-            long v = 0;
-            for (int i = 0; i < 8; i = i + 1) { v = v | ((long)(buf[p+i]&255) << (8*i)); }
-            p = p + 8;
+            long v = ReadBinLongBounded(buf, blen, ref p, type, flags);
             return uns ? MySqlConnection.FormatUnsignedLong(v) : Convert.ToString(v);
         }
         if (type == 4) {  // FLOAT（IEEE binary32）
@@ -541,94 +496,20 @@ public partial class MySqlConnection : IDbConnection {
             this.lastAffected = (int)MySqlWire.ReadLenencBounded(first, firstLen, ref p);
             return result;
         }
-        int pcc = 0;
-        long ncolsL = MySqlWire.ReadLenencBounded(first, firstLen, ref pcc);
-        if (ncolsL < 0 || ncolsL > 65535) {
-            this.lastError = "invalid column count";
-            this.hadError = true;
-            this.connected = false;
-            this.fail();
-        }
-        int ncols = (int)ncolsL;
-        result.SetColumnCount(ncols);
+        int ncols = await this.readResultColumnsAsync(first, firstLen, result);
         List<int> colTypes = this.colTypesScratch;
-        if (colTypes == null) { colTypes = new List<int>(); this.colTypesScratch = colTypes; } else { colTypes.Clear(); }
         List<int> colFlags = this.colFlagsScratch;
-        if (colFlags == null) { colFlags = new List<int>(); this.colFlagsScratch = colFlags; } else { colFlags.Clear(); }
-        int c = 0;
-        for (; c < ncols; c = c + 1) {
-            byte[] cd = this.tryReadPacketFromPipe(out fastSt);
-            if (fastSt == 0) { cd = await this.readPacketPooled(); }
-            if (cd.Length == 0 || this.lastLen < 0) {
-                this.lastError = "truncated column definition";
-                this.hadError = true;
-                this.connected = false;
-                this.fail();
-            }
-            int cdLen = this.lastLen;
-            int p = 0;
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // catalog
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // schema
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // table
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // org_table
-            result.AddColumnName(MySqlWire.ReadLenencStrBounded(cd, cdLen, ref p));  // name
-            MySqlWire.SkipLenencStrBounded(cd, cdLen, ref p);  // org_name
-            MySqlWire.ReadLenencBounded(cd, cdLen, ref p);  // 定长字段标记（0x0c）
-            if (p + 9 > cdLen) {
-                this.lastError = "truncated column definition";
-                this.hadError = true;
-                this.connected = false;
-                this.fail();
-            }
-            int ctype = cd[p + 6] & 255;  // 字符集 2 + 长度 4
-            int cflags = (cd[p+7]&255) | ((cd[p+8]&255) << 8);
-            colTypes.Add(ctype);
-            colFlags.Add(cflags);
-        }
-        byte[] colEof = this.tryReadPacketFromPipe(out fastSt);
-        if (fastSt == 0) { colEof = await this.readPacketPooled(); }
-        if (colEof.Length == 0 || this.lastLen < 0) {
-            this.lastError = "truncated column EOF packet";
-            this.hadError = true;
-            this.connected = false;
-            this.fail();
-        }
-        if (this.lastLen >= 1 && (colEof[0] & 255) == 255) {
-            int code = this.lastLen >= 3 ? ((colEof[1] & 255) | ((colEof[2] & 255) << 8)) : 0;
-            this.lastError = "err " + Convert.ToString(code) + ": "
-                + (this.lastLen > 9 ? MySqlWire.BytesToStr(colEof, 9, this.lastLen - 9) : "");
-            this.hadError = true;
-            this.lastNumber = code;
-            this.fail();
-        }
         int rowCount = 0;
         while (true) {
             byte[] row = this.tryReadPacketFromPipe(out fastSt);
             if (fastSt == 0) { row = await this.readPacketPooled(); }
-            if (row.Length == 0 || this.lastLen < 0) {
-                this.lastError = "unexpected EOF while reading binary rows";
-                this.hadError = true;
-                this.connected = false;
-                this.fail();
-            }
+            if (row.Length == 0 || this.lastLen < 0) { this.failDisconnect("unexpected EOF while reading binary rows"); }
             int rowLen = this.lastLen;
-            if (rowLen >= 1 && (row[0] & 255) == 255) {
-                int code = rowLen >= 3 ? ((row[1] & 255) | ((row[2] & 255) << 8)) : 0;
-                this.lastError = "err " + Convert.ToString(code) + ": "
-                    + (rowLen > 9 ? MySqlWire.BytesToStr(row, 9, rowLen - 9) : "");
-                this.hadError = true;
-                this.lastNumber = code;
-                this.fail();
-            }
+            if (rowLen >= 1 && (row[0] & 255) == 255) { this.failErrPacket(row, rowLen); }
             if (this.isEof(row)) { break; }
             // 二进制行：0x00 头，接着是带 2 位偏移的 null bitmap。
             int bmLen = (ncols + 9) / 8;
-            if (1 + bmLen > rowLen) {
-                this.lastError = "truncated binary row packet";
-                this.hadError = true;
-                this.connected = false;
-                this.fail();
-            }
+            if (1 + bmLen > rowLen) { this.failDisconnect("truncated binary row packet"); }
             int p = 1 + bmLen;
             bool flat = result.BeginFlatRow(ncols);
             List<DbCell> cells = flat ? null : new List<DbCell>();
@@ -637,7 +518,7 @@ public partial class MySqlConnection : IDbConnection {
                 cells.Reserve(ncols);
                 texts.Reserve(ncols);
             }
-            c = 0;
+            int c = 0;
             while (c < ncols) {
                 int bit = c + 2;
                 int nb = row[1 + bit / 8] & 255;

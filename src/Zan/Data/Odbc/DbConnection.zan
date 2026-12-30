@@ -540,30 +540,87 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
         return sb.ToString();
     }
 
+    private nint BeginStmt(string sql) {
+        if (!this.connected) { this.lastError = "not connected"; this.Fail(); }
+        if (sql == null) { this.lastError = "sql is null"; this.Fail(); }
+        nint stmt = AllocStmt();
+        if (stmt == 0) { this.lastError = "SQLAllocHandle(STMT) failed"; this.Fail(); }
+        return stmt;
+    }
+
+    private void FailStmt(nint stmt, string msg) {
+        this.lastError = msg;
+        this.Diagnose(3, stmt);
+        this.Fail();
+    }
+
+    private void PrepareAndBind(nint stmt, string sql, DbParams? prms, List<string> keepValues, List<byte[]> keepInds) {
+        if (!OdbcSuccess(SQLPrepare(stmt, sql, -3))) { this.FailStmt(stmt, "SQLPrepare failed"); }
+        if (prms != null && prms.Count() > 0 && this.BindParams(stmt, prms, keepValues, keepInds) < 0) {
+            this.Fail();
+        }
+    }
+
+    private int ReadRowCount(nint stmt) {
+        byte[] pRows = new byte[PTR_SIZE];
+        SQLRowCount(stmt, pRows);
+        return (int)HandleFromBuf(pRows);
+    }
+
+    private int DescribeResultColumns(nint stmt, DbResult result) {
+        byte[] pcc = new byte[INT_SIZE];
+        SQLNumResultCols(stmt, pcc);
+        int colCount = Int16FromBuf(pcc);
+        result.SetColumnCount(colCount);
+        if (colCount > 0) {
+            byte[] nameBuf = new byte[NAME_BUFFER_SIZE];
+            byte[] pNameLen = new byte[INT_SIZE];
+            byte[] pType = new byte[INT_SIZE];
+            byte[] pSize = new byte[PTR_SIZE];
+            byte[] pDec = new byte[INT_SIZE];
+            byte[] pNull = new byte[INT_SIZE];
+            for (int c = 0; c < colCount; c = c + 1) {
+                nameBuf[0] = 0;
+                SQLDescribeCol(stmt, c + 1, nameBuf, NAME_BUFFER_SIZE, pNameLen, pType, pSize, pDec, pNull);
+                result.AddColumnName(BufToString(nameBuf, NAME_BUFFER_SIZE));
+            }
+        }
+        return colCount;
+    }
+
+    private void ReadFetchedRow(nint stmt, int colCount, byte[] buf, byte[] pInd, DbResult result) {
+        List<string> row = new List<string>();
+        List<bool> nulls = new List<bool>();
+        for (int c = 0; c < colCount; c = c + 1) {
+            bool isNull = false;
+            string cell = this.ReadCell(stmt, c + 1, buf, pInd, out isNull);
+            nulls.Add(isNull);
+            row.Add(cell);
+        }
+        result.AddRowNulls(row, nulls);
+    }
+
+    private DbResult ReadAllRowsSync(nint stmt) {
+        DbResult result = new DbResult();
+        int colCount = this.DescribeResultColumns(stmt, result);
+        byte[] buf = new byte[DEFAULT_BUFFER_SIZE];
+        byte[] pInd = new byte[PTR_SIZE];
+        int fr = SQLFetch(stmt);
+        while (fr == 0 || fr == 1) {
+            this.ReadFetchedRow(stmt, colCount, buf, pInd, result);
+            fr = SQLFetch(stmt);
+        }
+        if (fr < 0) { this.FailStmt(stmt, "SQLFetch failed"); }
+        return result;
+    }
+
     // 执行非查询语句（INSERT/UPDATE/DELETE/DDL）。
     // 失败时抛出 <see cref="DbException"/>。
     public int Execute(string sql) {
-        if (!this.connected) {
-            this.lastError = "not connected";
-            this.Fail();
-        }
-        if (sql == null) {
-            this.lastError = "sql is null";
-            this.Fail();
-        }
-        nint stmt = AllocStmt();
-        if (stmt == 0) { this.lastError = "SQLAllocHandle(STMT) failed"; this.Fail(); }
+        nint stmt = this.BeginStmt(sql);
         try {
-            int rc = SQLExecDirect(stmt, sql, -3);  // SQL_NTS
-            if (!OdbcSuccess(rc)) {
-                this.lastError = "SQLExecDirect failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-
-            byte[] pRows = new byte[PTR_SIZE];
-            SQLRowCount(stmt, pRows);
-            return (int)HandleFromBuf(pRows);
+            if (!OdbcSuccess(SQLExecDirect(stmt, sql, -3))) { this.FailStmt(stmt, "SQLExecDirect failed"); }
+            return this.ReadRowCount(stmt);
         } finally {
             SQLFreeStmt(stmt, 0);
             SQLFreeHandle(3, stmt);
@@ -621,40 +678,14 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
     // Prepare +（可选）绑定参数 + 阻塞卸载的 SQLExecute；返回受影响行数，
     // 失败抛 <see cref="DbException"/>。
     private async int ExecuteCoreAsync(string sql, DbParams? prms) {
-        if (!this.connected) {
-            this.lastError = "not connected";
-            this.Fail();
-        }
-        if (sql == null) {
-            this.lastError = "sql is null";
-            this.Fail();
-        }
-        nint stmt = AllocStmt();
-        if (stmt == 0) { this.lastError = "SQLAllocHandle(STMT) failed"; this.Fail(); }
+        nint stmt = this.BeginStmt(sql);
         try {
-            int rc = SQLPrepare(stmt, sql, -3);  // SQL_NTS
-            if (!OdbcSuccess(rc)) {
-                this.lastError = "SQLPrepare failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-            // 缓冲活到 await 之后：驱动在 SQLExecute 期间读取。
             List<string> keepValues = new List<string>();
             List<byte[]> keepInds = new List<byte[]>();
-            if (prms != null && prms.Count() > 0) {
-                if (this.BindParams(stmt, prms, keepValues, keepInds) < 0) {
-                    this.Fail();
-                }
-            }
+            this.PrepareAndBind(stmt, sql, prms, keepValues, keepInds);
             int erc = await SQLExecute(stmt);
-            if (!OdbcSuccess(erc)) {
-                this.lastError = "SQLExecute failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-            byte[] pRows = new byte[PTR_SIZE];
-            SQLRowCount(stmt, pRows);
-            return (int)HandleFromBuf(pRows);
+            if (!OdbcSuccess(erc)) { this.FailStmt(stmt, "SQLExecute failed"); }
+            return this.ReadRowCount(stmt);
         } finally {
             SQLFreeStmt(stmt, 0);
             SQLFreeHandle(3, stmt);
@@ -676,79 +707,23 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
     // Prepare + 执行 + 描述列名 + 逐行 SQLGetData 取值（NULL 按指示符识别）；
     // 失败抛 <see cref="DbException"/>。
     private async DbResult QueryCoreAsync(string sql, DbParams? prms) {
-        if (!this.connected) {
-            this.lastError = "not connected";
-            this.Fail();
-        }
-        if (sql == null) {
-            this.lastError = "sql is null";
-            this.Fail();
-        }
         DbResult result = new DbResult();
-        nint stmt = AllocStmt();
-        if (stmt == 0) { this.lastError = "SQLAllocHandle(STMT) failed"; this.Fail(); }
+        nint stmt = this.BeginStmt(sql);
         try {
-            int rc = SQLPrepare(stmt, sql, -3);  // SQL_NTS
-            if (!OdbcSuccess(rc)) {
-                this.lastError = "SQLPrepare failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
             List<string> keepValues = new List<string>();
             List<byte[]> keepInds = new List<byte[]>();
-            if (prms != null && prms.Count() > 0) {
-                if (this.BindParams(stmt, prms, keepValues, keepInds) < 0) {
-                    this.Fail();
-                }
-            }
+            this.PrepareAndBind(stmt, sql, prms, keepValues, keepInds);
             int erc = await SQLExecute(stmt);
-            if (!OdbcSuccess(erc)) {
-                this.lastError = "SQLExecute failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-            byte[] pcc = new byte[INT_SIZE];
-            SQLNumResultCols(stmt, pcc);
-            int colCount = Int16FromBuf(pcc);
-            result.SetColumnCount(colCount);
-
-            int c = 0;
-            if (colCount > 0) {
-                byte[] nameBuf = new byte[NAME_BUFFER_SIZE];
-                byte[] pNameLen = new byte[INT_SIZE];
-                byte[] pType = new byte[INT_SIZE];
-                byte[] pSize = new byte[PTR_SIZE];
-                byte[] pDec = new byte[INT_SIZE];
-                byte[] pNull = new byte[INT_SIZE];
-                for (; c < colCount; c = c + 1) {
-                    nameBuf[0] = 0;
-                    SQLDescribeCol(stmt, c + 1, nameBuf, NAME_BUFFER_SIZE, pNameLen, pType, pSize, pDec, pNull);
-                    result.AddColumnName(BufToString(nameBuf, NAME_BUFFER_SIZE));
-                }
-            }
-
+            if (!OdbcSuccess(erc)) { this.FailStmt(stmt, "SQLExecute failed"); }
+            int colCount = this.DescribeResultColumns(stmt, result);
             byte[] buf = new byte[DEFAULT_BUFFER_SIZE];
             byte[] pInd = new byte[PTR_SIZE];
             int fr = await SQLFetch(stmt);
             while (fr == 0 || fr == 1) {
-                List<string> row = new List<string>();
-                List<bool> nulls = new List<bool>();
-                c = 0;
-                while (c < colCount) {
-                    bool isNull = false;
-                    string cell = this.ReadCell(stmt, c + 1, buf, pInd, out isNull);
-                    nulls.Add(isNull);
-                    row.Add(cell);
-                    c = c + 1;
-                }
-                result.AddRowNulls(row, nulls);
+                this.ReadFetchedRow(stmt, colCount, buf, pInd, result);
                 fr = await SQLFetch(stmt);
             }
-            if (fr < 0) {
-                this.lastError = "SQLFetch failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
+            if (fr < 0) { this.FailStmt(stmt, "SQLFetch failed"); }
             return result;
         } finally {
             SQLFreeStmt(stmt, 0);  // SQL_CLOSE
@@ -760,68 +735,10 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
     // QueryAsync）。SQLExecDirect 直发，无参数版本。
     // 失败时抛出 <see cref="DbException"/>。
     public DbResult Query(string sql) {
-        if (!this.connected) {
-            this.lastError = "not connected";
-            this.Fail();
-        }
-        if (sql == null) {
-            this.lastError = "sql is null";
-            this.Fail();
-        }
-        DbResult result = new DbResult();
-        nint stmt = AllocStmt();
-        if (stmt == 0) { this.lastError = "SQLAllocHandle(STMT) failed"; this.Fail(); }
+        nint stmt = this.BeginStmt(sql);
         try {
-            int rc = SQLExecDirect(stmt, sql, -3);  // SQL_NTS
-            if (!OdbcSuccess(rc)) {
-                this.lastError = "SQLExecDirect failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-
-            byte[] pcc = new byte[INT_SIZE];
-            SQLNumResultCols(stmt, pcc);
-            int colCount = Int16FromBuf(pcc);
-            result.SetColumnCount(colCount);
-
-            int c = 0;
-            if (colCount > 0) {
-                byte[] nameBuf = new byte[NAME_BUFFER_SIZE];
-                byte[] pNameLen = new byte[INT_SIZE];
-                byte[] pType = new byte[INT_SIZE];
-                byte[] pSize = new byte[PTR_SIZE];
-                byte[] pDec = new byte[INT_SIZE];
-                byte[] pNull = new byte[INT_SIZE];
-                for (; c < colCount; c = c + 1) {
-                    nameBuf[0] = 0;
-                    SQLDescribeCol(stmt, c + 1, nameBuf, NAME_BUFFER_SIZE, pNameLen, pType, pSize, pDec, pNull);
-                    result.AddColumnName(BufToString(nameBuf, NAME_BUFFER_SIZE));
-                }
-            }
-
-            byte[] buf = new byte[DEFAULT_BUFFER_SIZE];
-            byte[] pInd = new byte[PTR_SIZE];
-            int fr = SQLFetch(stmt);
-            while (fr == 0 || fr == 1) {
-                List<string> row = new List<string>();
-                List<bool> nulls = new List<bool>();
-                c = 0;
-                while (c < colCount) {
-                    bool isNull = false;
-                    string cell = this.ReadCell(stmt, c + 1, buf, pInd, out isNull);
-                    nulls.Add(isNull);
-                    row.Add(cell);
-                    c = c + 1;
-                }
-                result.AddRowNulls(row, nulls);
-                fr = SQLFetch(stmt);
-            }
-            if (fr < 0) {
-                this.lastError = "SQLFetch failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-            return result;
+            if (!OdbcSuccess(SQLExecDirect(stmt, sql, -3))) { this.FailStmt(stmt, "SQLExecDirect failed"); }
+            return this.ReadAllRowsSync(stmt);
         } finally {
             SQLFreeStmt(stmt, 0);  // SQL_CLOSE
             SQLFreeHandle(3, stmt);
@@ -931,39 +848,13 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
     // 与异步路径一致——`?` 是 ODBC 原生占位符，值以数据形式
     // 上线，不再有任何文本内联。失败时抛出
     public int Execute(string sql, DbParams prms) {
-        if (!this.connected) {
-            this.lastError = "not connected";
-            this.Fail();
-        }
-        if (sql == null) {
-            this.lastError = "sql is null";
-            this.Fail();
-        }
-        nint stmt = AllocStmt();
-        if (stmt == 0) { this.lastError = "SQLAllocHandle(STMT) failed"; this.Fail(); }
+        nint stmt = this.BeginStmt(sql);
         try {
-            int rc = SQLPrepare(stmt, sql, -3);
-            if (!OdbcSuccess(rc)) {
-                this.lastError = "SQLPrepare failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
             List<string> keepValues = new List<string>();
             List<byte[]> keepInds = new List<byte[]>();
-            if (prms != null && prms.Count() > 0) {
-                if (this.BindParams(stmt, prms, keepValues, keepInds) < 0) {
-                    this.Fail();
-                }
-            }
-            int erc = SQLExecute(stmt);
-            if (!OdbcSuccess(erc)) {
-                this.lastError = "SQLExecute failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-            byte[] pRows = new byte[PTR_SIZE];
-            SQLRowCount(stmt, pRows);
-            return (int)HandleFromBuf(pRows);
+            this.PrepareAndBind(stmt, sql, prms, keepValues, keepInds);
+            if (!OdbcSuccess(SQLExecute(stmt))) { this.FailStmt(stmt, "SQLExecute failed"); }
+            return this.ReadRowCount(stmt);
         } finally {
             SQLFreeStmt(stmt, 0);
             SQLFreeHandle(3, stmt);
@@ -973,81 +864,13 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
     // 执行带参数的查询（同步）。真参数绑定，取数逻辑与
     // 无参 Query 共用同一形状。失败时抛出
     public DbResult Query(string sql, DbParams prms) {
-        if (!this.connected) {
-            this.lastError = "not connected";
-            this.Fail();
-        }
-        if (sql == null) {
-            this.lastError = "sql is null";
-            this.Fail();
-        }
-        DbResult result = new DbResult();
-        nint stmt = AllocStmt();
-        if (stmt == 0) { this.lastError = "SQLAllocHandle(STMT) failed"; this.Fail(); }
+        nint stmt = this.BeginStmt(sql);
         try {
-            int rc = SQLPrepare(stmt, sql, -3);
-            if (!OdbcSuccess(rc)) {
-                this.lastError = "SQLPrepare failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
             List<string> keepValues = new List<string>();
             List<byte[]> keepInds = new List<byte[]>();
-            if (prms != null && prms.Count() > 0) {
-                if (this.BindParams(stmt, prms, keepValues, keepInds) < 0) {
-                    this.Fail();
-                }
-            }
-            int erc = SQLExecute(stmt);
-            if (!OdbcSuccess(erc)) {
-                this.lastError = "SQLExecute failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-
-            byte[] pcc = new byte[INT_SIZE];
-            SQLNumResultCols(stmt, pcc);
-            int colCount = Int16FromBuf(pcc);
-            result.SetColumnCount(colCount);
-
-            int c = 0;
-            if (colCount > 0) {
-                byte[] nameBuf = new byte[NAME_BUFFER_SIZE];
-                byte[] pNameLen = new byte[INT_SIZE];
-                byte[] pType = new byte[INT_SIZE];
-                byte[] pSize = new byte[PTR_SIZE];
-                byte[] pDec = new byte[INT_SIZE];
-                byte[] pNull = new byte[INT_SIZE];
-                for (; c < colCount; c = c + 1) {
-                    nameBuf[0] = 0;
-                    SQLDescribeCol(stmt, c + 1, nameBuf, NAME_BUFFER_SIZE, pNameLen, pType, pSize, pDec, pNull);
-                    result.AddColumnName(BufToString(nameBuf, NAME_BUFFER_SIZE));
-                }
-            }
-
-            byte[] buf = new byte[DEFAULT_BUFFER_SIZE];
-            byte[] pInd = new byte[PTR_SIZE];
-            int fr = SQLFetch(stmt);
-            while (fr == 0 || fr == 1) {
-                List<string> row = new List<string>();
-                List<bool> nulls = new List<bool>();
-                c = 0;
-                while (c < colCount) {
-                    bool isNull = false;
-                    string cell = this.ReadCell(stmt, c + 1, buf, pInd, out isNull);
-                    nulls.Add(isNull);
-                    row.Add(cell);
-                    c = c + 1;
-                }
-                result.AddRowNulls(row, nulls);
-                fr = SQLFetch(stmt);
-            }
-            if (fr < 0) {
-                this.lastError = "SQLFetch failed";
-                this.Diagnose(3, stmt);
-                this.Fail();
-            }
-            return result;
+            this.PrepareAndBind(stmt, sql, prms, keepValues, keepInds);
+            if (!OdbcSuccess(SQLExecute(stmt))) { this.FailStmt(stmt, "SQLExecute failed"); }
+            return this.ReadAllRowsSync(stmt);
         } finally {
             SQLFreeStmt(stmt, 0);  // SQL_CLOSE
             SQLFreeHandle(3, stmt);
