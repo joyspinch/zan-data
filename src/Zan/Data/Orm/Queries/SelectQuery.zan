@@ -428,21 +428,21 @@ public partial class SelectQuery<T> {
         return this;
     }
 
-    public SelectQuery<T> OrderBy(Func<T, long>? expr) {
+    public SelectQuery<T> OrderBy(Func<T, long> expr) {
         this.orderByField = false;
         this.orderByLongFn = expr;
         this.orderByDesc = false;
         return this;
     }
 
-    public SelectQuery<T> OrderBy(Func<T, int>? expr) {
+    public SelectQuery<T> OrderBy(Func<T, int> expr) {
         this.orderByField = false;
-        this.orderByLongFn = (T item) => (long)expr!(item);
+        this.orderByLongFn = (T item) => (long)expr(item);
         this.orderByDesc = false;
         return this;
     }
 
-    public SelectQuery<T> OrderBy(Func<T, string>? expr) {
+    public SelectQuery<T> OrderBy(Func<T, string> expr) {
         throw new NotSupportedException("SelectQuery.OrderBy(Func<T, string>) requires a direct field selector lambda (x => x.Field) lowered at compile time.");
     }
 
@@ -486,21 +486,21 @@ public partial class SelectQuery<T> {
         return this;
     }
 
-    public SelectQuery<T> OrderByDescending(Func<T, long>? expr) {
+    public SelectQuery<T> OrderByDescending(Func<T, long> expr) {
         this.orderByField = false;
         this.orderByLongFn = expr;
         this.orderByDesc = true;
         return this;
     }
 
-    public SelectQuery<T> OrderByDescending(Func<T, int>? expr) {
+    public SelectQuery<T> OrderByDescending(Func<T, int> expr) {
         this.orderByField = false;
-        this.orderByLongFn = (T item) => (long)expr!(item);
+        this.orderByLongFn = (T item) => (long)expr(item);
         this.orderByDesc = true;
         return this;
     }
 
-    public SelectQuery<T> OrderByDescending(Func<T, string>? expr) {
+    public SelectQuery<T> OrderByDescending(Func<T, string> expr) {
         throw new NotSupportedException("SelectQuery.OrderByDescending(Func<T, string>) requires a direct field selector lambda (x => x.Field) lowered at compile time.");
     }
 
@@ -535,13 +535,13 @@ public partial class SelectQuery<T> {
     }
 
     [ProbeKeySelector]
-    public SelectQuery<T> GroupBy(Func<T, string>? expr) {
+    public SelectQuery<T> GroupBy(Func<T, string> expr) {
         this.groupByField = false;
         this.groupByStringFn = expr;
         return this;
     }
 
-    public SelectQuery<T> GroupBy(Func<T, int>? expr) {
+    public SelectQuery<T> GroupBy(Func<T, int> expr) {
         throw new NotSupportedException("SelectQuery.GroupBy(Func<T, int>) requires a direct field selector lambda (x => x.Field) lowered at compile time.");
     }
 
