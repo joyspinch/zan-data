@@ -628,7 +628,7 @@ public partial class RedisClient {
                 RedisReply r = new RedisReply();
                 r.kind = RedisReply.INT;
                 r.integer64 = number;
-                r.integer = (int)r.integer64;
+                unchecked { r.integer = (int)r.integer64; }
                 status = 1;
                 return r;
             }
@@ -816,7 +816,7 @@ public partial class RedisClient {
             }
             r.kind = RedisReply.INT;
             r.integer64 = number;
-            r.integer = (int)r.integer64;
+            unchecked { r.integer = (int)r.integer64; }
             return r;
         }
         if (prefix == 36) {
