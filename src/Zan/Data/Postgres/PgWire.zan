@@ -119,7 +119,7 @@ public class PgWire {
                     int c = s[i] & 255;
                     if (c == 92 && i + 1 < n) {
                         if (sb == null) { sb = new StringBuilder(); }
-                        if (i > segStart) { ((StringBuilder)sb).Append(s.Substring(segStart, i - segStart)); }
+                        if (i > segStart) { ((StringBuilder)sb).Append(new StringView((nint)s + (nint)segStart, i - segStart)); }
                         segStart = i + 1;
                         i = i + 2;
                         continue;
@@ -128,7 +128,7 @@ public class PgWire {
                         if (sb == null) {
                             val = s.Substring(segStart, i - segStart);
                         } else {
-                            if (i > segStart) { ((StringBuilder)sb).Append(s.Substring(segStart, i - segStart)); }
+                            if (i > segStart) { ((StringBuilder)sb).Append(new StringView((nint)s + (nint)segStart, i - segStart)); }
                             val = ((StringBuilder)sb).ToString();
                         }
                         i = i + 1;
@@ -434,7 +434,7 @@ public class PgWire {
                 continue;
             }
             if (c == 63) {  // ?
-                if (i > last) { sb.Append(sql.Substring(last, i - last)); }
+                if (i > last) { sb.Append(new StringView((nint)sql + (nint)last, i - last)); }
                 sb.Append("$");
                 sb.Append(Convert.ToString(next));
                 next = next + 1;
@@ -444,7 +444,7 @@ public class PgWire {
             }
             i = i + 1;
         }
-        if (last < n) { sb.Append(sql.Substring(last, n - last)); }
+        if (last < n) { sb.Append(new StringView((nint)sql + (nint)last, n - last)); }
         return sb.ToString();
     }
 

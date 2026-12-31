@@ -82,7 +82,7 @@ public class QueryBuilder {
         while (true) {
             int segEnd = dot >= 0 ? dot : n;
             sb.Append(openQ);
-            sb.Append(ident.Substring(start, segEnd - start));
+            sb.Append(new StringView((nint)ident + (nint)start, segEnd - start));
             sb.Append(closeQ);
             if (dot < 0) { break; }
             sb.Append(".");
@@ -862,13 +862,13 @@ public class QueryBuilder {
         for (int i = 0; i < n; i = i + 1) {
             int ch = val[i] & 255;
             if (ch == 0 || ch == 39 || (escBackslash && ch == 92)) {
-                if (i > segStart) { sb.Append(val.Substring(segStart, i - segStart)); }
+                if (i > segStart) { sb.Append(new StringView((nint)val + (nint)segStart, i - segStart)); }
                 if (ch == 39) { sb.Append("''"); }
                 else if (escBackslash && ch == 92) { sb.Append("\\\\"); }
                 segStart = i + 1;
             }
         }
-        if (segStart < n) { sb.Append(val.Substring(segStart, n - segStart)); }
+        if (segStart < n) { sb.Append(new StringView((nint)val + (nint)segStart, n - segStart)); }
         return sb.ToString();
     }
 }

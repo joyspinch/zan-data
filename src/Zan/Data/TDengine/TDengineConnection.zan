@@ -293,20 +293,20 @@ public class TDengineConnection : IDbConnection {
             int c = val[i] & 255;
             if (c == 92 || c == 39) {
                 if (i > start) {
-                    sb.Append(val.Substring(start, i - start));
+                    sb.Append(new StringView((nint)val + (nint)start, i - start));
                 }
                 sb.Append("\\");
                 start = i;
             } else if (c == 0) {
                 if (i > start) {
-                    sb.Append(val.Substring(start, i - start));
+                    sb.Append(new StringView((nint)val + (nint)start, i - start));
                 }
                 sb.Append("\\0");
                 start = i + 1;
             }
         }
         if (len > start) {
-            sb.Append(val.Substring(start, len - start));
+            sb.Append(new StringView((nint)val + (nint)start, len - start));
         }
         return sb.ToString();
     }
@@ -371,7 +371,7 @@ public class TDengineConnection : IDbConnection {
             } else if (c == 63) {  // '?'
                 if (used >= paramCount) { return ""; }
                 if (i > start) {
-                    sb.Append(sql.Substring(start, i - start));
+                    sb.Append(new StringView((nint)sql + (nint)start, i - start));
                 }
                 sb.Append(TDengineConnection.Literal(prms, used));
                 used = used + 1;
@@ -382,7 +382,7 @@ public class TDengineConnection : IDbConnection {
             }
         }
         if (start < len) {
-            sb.Append(sql.Substring(start, len - start));
+            sb.Append(new StringView((nint)sql + (nint)start, len - start));
         }
         if (used != paramCount) { return ""; }
         return sb.ToString();
@@ -408,7 +408,7 @@ public class TDengineConnection : IDbConnection {
             int rem = body.Length - start;
             if (size > rem) { size = rem; }
             if (size <= 0) { return sb.ToString(); }
-            sb.Append(body.Substring(start, size));
+            sb.Append(new StringView((nint)body + (nint)start, size));
             if (size > rem - 2) { pos = body.Length; }
             else { pos = start + size + 2; }  // 跳过 chunk 末尾的 CRLF
         }

@@ -293,7 +293,7 @@ public class Dialect {
                 if (!prevIdent) {
                     if (sb == null) { sb = new StringBuilder(n); }
                     if (i > segStart) {
-                        sb.Append(f.Substring(segStart, i - segStart));
+                        sb.Append(new StringView((nint)f + (nint)segStart, i - segStart));
                     }
                     i = i + 2;
                     segStart = i;
@@ -304,7 +304,7 @@ public class Dialect {
         }
         if (sb == null) { return f; }
         if (n > segStart) {
-            sb.Append(f.Substring(segStart, n - segStart));
+            sb.Append(new StringView((nint)f + (nint)segStart, n - segStart));
         }
         return sb.ToString();
     }

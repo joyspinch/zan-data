@@ -585,7 +585,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
                 else if (c == 34) { quote = 2; }
                 else if (c == 91) { quote = 3; }
                 else if (c == 63) {
-                    if (i > start) { outp.Append(sql.Substring(start, i - start)); }
+                    if (i > start) { outp.Append(new StringView((nint)sql + (nint)start, i - start)); }
                     n = n + 1;
                     outp.Append("@P");
                     outp.Append(Convert.ToString(n));
@@ -602,7 +602,7 @@ public class SqlServerConnection : IDbConnection, IPoolSessionReset {
             }
             i = i + 1;
         }
-        if (start < len) { outp.Append(sql.Substring(start, len - start)); }
+        if (start < len) { outp.Append(new StringView((nint)sql + (nint)start, len - start)); }
         return n != count ? "" : outp.ToString();
     }
 

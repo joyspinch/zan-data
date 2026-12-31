@@ -234,12 +234,12 @@ public class DbConnection : IDbConnection, IRowCountPolicy {
         int segStart = 0;
         for (int i = 0; i < n; i = i + 1) {
             if ((val[i] & 255) == 125) {
-                if (i > segStart) { sb.Append(val.Substring(segStart, i - segStart)); }
+                if (i > segStart) { sb.Append(new StringView((nint)val + (nint)segStart, i - segStart)); }
                 sb.Append("}}");
                 segStart = i + 1;
             }
         }
-        if (segStart < n) { sb.Append(val.Substring(segStart, n - segStart)); }
+        if (segStart < n) { sb.Append(new StringView((nint)val + (nint)segStart, n - segStart)); }
         sb.Append("}");
         return sb.ToString();
     }
