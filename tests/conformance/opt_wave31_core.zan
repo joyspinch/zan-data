@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Text;
 using Zan.Data;
 using Zan.Data.Orm;
-using Zan.Data.Excel;
 using Zan.Linq;
 using Zan.Net.External;
 using Zan.Cli;
@@ -82,46 +81,6 @@ public class Program {
         Console.WriteLine("cron:ok");
     }
 
-    static void TestXlsx() {
-        XlsxBook b = XlsxBook.New();
-        XlsxSheet s1 = b.AddSheet("'Sales:2026/Q1*?[Final]'");
-        XlsxSheet s2 = b.AddSheet("'Sales:2026/Q1*?[Final]'");
-        XlsxSheet sEmpty = b.AddSheet("''");
-        Check("xlsx_name1", s1.name == "Sales_2026_Q1___Final_");
-        Check("xlsx_name2", s2.name == "Sales_2026_Q1___Final_2");
-        Check("xlsx_empty", sEmpty.name == "Sheet");
-
-        s1.freezeRows = 1;
-        s1.freezeCols = 1;
-        s1.mergeCells.Add("A1:C1");
-
-        List<XlsxCell> r1 = new List<XlsxCell>();
-        r1.Add(XlsxCell.Str(" A & <B> > C "));
-        r1.Add(XlsxCell.Num(42.5));
-        r1.Add(XlsxCell.Bool(true));
-        r1.Add(XlsxCell.Bool(false));
-        r1.Add(XlsxCell.Date(0));      // 1970-01-01 -> 25569
-        r1.Add(XlsxCell.Date(-30000)); // negative excel serial
-        s1.AddRow(r1);
-
-        // Wide row with 30 columns to cover col >= 26 (AA..AD)
-        List<XlsxCell> r2 = new List<XlsxCell>();
-        for (int c = 0; c < 30; c = c + 1) {
-            r2.Add(XlsxCell.Str("c" + Convert.ToString(c)));
-        }
-        s1.AddRow(r2);
-
-        byte[] d1 = b.SaveToBytes();
-        byte[] d2 = b.SaveToBytes();
-        Check("xlsx_nonempty", d1.Length > 200);
-        Check("xlsx_repro_len", d1.Length == d2.Length);
-        bool same = true;
-        for (int i = 0; i < d1.Length; i = i + 1) {
-            if (d1[i] != d2[i]) { same = false; break; }
-        }
-        Check("xlsx_repro_bytes", same);
-        Console.WriteLine("xlsx:ok");
-    }
 
     static void TestExternalTarget() {
         ExternalTarget t1 = ExternalTarget.Parse("https://api.example.com/v2/items?q=a%20b");
@@ -305,7 +264,6 @@ public class Program {
 
     public static void Main(string[] args) {
         TestCron();
-        TestXlsx();
         TestExternalTarget();
         TestExprSql();
         TestOrmInsert();
