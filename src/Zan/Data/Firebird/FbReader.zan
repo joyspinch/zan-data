@@ -82,7 +82,8 @@ public class FbReader {
         if (n > 4) { n = 4; }
         int v = 0;
         for (int i = 0; i < n; i = i + 1) {
-            v = v | (U8() << (i * 8));
+            int b = U8();
+            v = unchecked(v | (b << (i * 8)));
         }
         return v;
     }
@@ -100,7 +101,7 @@ public class FbReader {
         int b = U8();
         int c = U8();
         int d = U8();
-        return (a << 24) | (b << 16) | (c << 8) | d;
+        return unchecked((a << 24) | (b << 16) | (c << 8) | d);
     }
 
     // n 字节的有符号大端整数。
@@ -109,7 +110,8 @@ public class FbReader {
         if (n > 4) { n = 4; }
         int v = 0;
         for (int i = 0; i < n; i = i + 1) {
-            v = (v << 8) | U8();
+            int b = U8();
+            v = unchecked((v << 8) | b);
         }
         return SignExtend32(v, n);
     }
@@ -120,7 +122,8 @@ public class FbReader {
         if (n > 8) { n = 8; }
         long v = 0;
         for (int i = 0; i < n; i = i + 1) {
-            v = (v << 8) | U8();
+            long b = (long)U8();
+            v = unchecked((v << 8) | b);
         }
         int bits = n * 8;
         if (bits < 64) {

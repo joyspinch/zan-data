@@ -82,8 +82,8 @@ public class PgWire {
     // 大端 int32 读取（消息长度与认证子码）。
     internal static int be32(byte[] b, int off) {
         if (b == null || off < 0 || off > b.Length || 4 > b.Length - off) { return 0; }
-        return ((b[off] & 255) << 24) | ((b[off + 1] & 255) << 16)
-            | ((b[off + 2] & 255) << 8) | (b[off + 3] & 255);
+        return unchecked(((b[off] & 255) << 24) | ((b[off + 1] & 255) << 16)
+            | ((b[off + 2] & 255) << 8) | (b[off + 3] & 255));
     }
 
     // conninfo 解析（标准关键字/值格式）

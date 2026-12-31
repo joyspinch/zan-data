@@ -516,8 +516,8 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             return PgConnection.emptyBytes;
         }
         this.msgType = hdr[0] & 255;
-        int blen = ((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
-            | ((hdr[3] & 255) << 8) | (hdr[4] & 255);
+        int blen = unchecked(((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
+            | ((hdr[3] & 255) << 8) | (hdr[4] & 255));
         if (blen < 4 || blen > 1073741824) {
             this.msgType = -1;
             this.msgLen = -1;
@@ -701,8 +701,8 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
         if (hdr == null) { hdr = new byte[6]; this.hdrBuf = hdr; }
         pipe.Peek(0, hdr, 0, 5);
         int mtype = hdr[0] & 255;
-        int blen = ((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
-            | ((hdr[3] & 255) << 8) | (hdr[4] & 255);
+        int blen = unchecked(((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
+            | ((hdr[3] & 255) << 8) | (hdr[4] & 255));
         if (blen < 4 || blen > 1073741824) {
             status = -1;
             return PgConnection.emptyBytes;
@@ -740,8 +740,8 @@ public partial class PgConnection : IDbConnection, IPoolSessionReset {
             return PgConnection.emptyBytes;
         }
         this.msgType = hdr[0] & 255;
-        int blen = ((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
-            | ((hdr[3] & 255) << 8) | (hdr[4] & 255);
+        int blen = unchecked(((hdr[1] & 255) << 24) | ((hdr[2] & 255) << 16)
+            | ((hdr[3] & 255) << 8) | (hdr[4] & 255));
         if (blen < 4 || blen > 1073741824) {
             this.msgType = -1;
             this.msgLen = -1;

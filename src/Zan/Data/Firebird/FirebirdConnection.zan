@@ -171,8 +171,8 @@ public partial class FirebirdConnection : IDbConnection {
             this.connected = false;
             return -1;
         }
-        return ((b[0] & 255) << 24) | ((b[1] & 255) << 16)
-             | ((b[2] & 255) << 8) | (b[3] & 255);
+        return unchecked(((b[0] & 255) << 24) | ((b[1] & 255) << 16)
+             | ((b[2] & 255) << 8) | (b[3] & 255));
     }
 
     async int recvSigned() {
