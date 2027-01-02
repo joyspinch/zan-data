@@ -242,6 +242,17 @@ class Program {
         Check(Dialect.Ty(DbProvider.Oracle, 3, false, false, 4096) == "CLOB", "dialect oracle >4000 promotes CLOB");
         DbColumnDef myBigCol = DbColumnDef.Of("payload", "string").WithSize(65535).WithDefault("abc");
         Check(DbSchema.ColumnSql(myBigCol, DbProvider.MySQL) == "`payload` LONGTEXT", "dbschema mysql big string LONGTEXT no default");
+
+        // 12. Non-empty partial unique index DDL across SQLite / PG / MySQL / MariaDB
+        Check(Dialect.IndexDdl(DbProvider.PostgreSQL, "ux_ord_pno", "oms_order", "tenantId,shopId,platformOrderNo", true, "platformOrderNo")
+            == "CREATE UNIQUE INDEX \"ux_ord_pno\" ON \"oms_order\" (\"tenantId\", \"shopId\", \"platformOrderNo\") WHERE \"platformOrderNo\" <> ''",
+            "pg partial unique index ddl");
+        Check(Dialect.IndexDdl(DbProvider.MySQL, "ux_ord_pno", "oms_order", "tenantId,shopId,platformOrderNo", true, "platformOrderNo")
+            == "CREATE UNIQUE INDEX `ux_ord_pno` ON `oms_order` (`tenantId`, `shopId`, (NULLIF(`platformOrderNo`, '')))",
+            "mysql 8 functional NULLIF unique index ddl");
+        Check(Dialect.IndexDdl(DbProvider.MariaDB, "ux_ord_pno", "oms_order", "tenantId,shopId,platformOrderNo", true, "platformOrderNo")
+            == "CREATE INDEX `ux_ord_pno` ON `oms_order` (`tenantId`, `shopId`, `platformOrderNo`)",
+            "mariadb non-unique index fallback when nonEmptyCol specified");
     }
 
     static async int TestLiveSqlite() {

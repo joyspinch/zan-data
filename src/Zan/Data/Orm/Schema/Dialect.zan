@@ -656,29 +656,51 @@ public class Dialect {
         return new DbParams().Add(nm);
     }
 
-    // CREATE [UNIQUE] INDEX 语句文本（全参数合法标识符校验并按方言引用，防注入与关键字冲突）。
+    // CREATE [UNIQUE] INDEX 语句文本（全参数合法标识符校验并按方言引用，防注入与关键字冲突；
+    // 可选 nonEmptyCol 用于非空唯一索引：SQLite/PG/SQL Server 生成 WHERE col <> '' 部分唯一索引，
+    // MySQL 8+ 生成 (NULLIF(col, '')) 函数唯一索引使空串不冲突，其余方言回退普通非唯一索引避免多行空串报错）。
     public static string IndexDdl(int p, string nm, string t, string cols,
-                           bool uniq) {
+                           bool uniq, string nonEmptyCol = "") {
         QueryBuilder.RequireIdent(nm);
         QueryBuilder.RequireIdent(t);
         if (cols == null || cols.Length == 0) {
             throw new ArgumentException("Index requires at least one column");
         }
+        bool hasNonEmpty = nonEmptyCol != null && nonEmptyCol.Length > 0;
+        if (hasNonEmpty) {
+            QueryBuilder.RequireIdent(nonEmptyCol);
+        }
+        bool supportsPartial = p == DbProvider.SQLite || p == DbProvider.PostgreSQL
+            || p == DbProvider.OpenGauss || p == DbProvider.Kingbase
+            || p == DbProvider.SqlServer;
+        bool useMysqlNullIf = uniq && hasNonEmpty && p == DbProvider.MySQL;
+        bool effectiveUniq = uniq && (!hasNonEmpty || supportsPartial || useMysqlNullIf);
+
         List<string> parts = cols.Split(",");
         StringBuilder qcols = new StringBuilder();
         for (int i = 0; i < parts.Count; i = i + 1) {
             string col = parts[i].Trim();
             QueryBuilder.RequireIdent(col);
             if (i > 0) { qcols.Append(", "); }
-            qcols.Append(Dialect.QuoteIdentifier(p, col));
+            string qcol = Dialect.QuoteIdentifier(p, col);
+            if (useMysqlNullIf && col == nonEmptyCol) {
+                qcols.Append("(NULLIF(" + qcol + ", ''))");
+            } else {
+                qcols.Append(qcol);
+            }
         }
-        return "CREATE " + (uniq ? "UNIQUE " : "") + "INDEX "
+        string ddl = "CREATE " + (effectiveUniq ? "UNIQUE " : "") + "INDEX "
             + Dialect.QuoteIdentifier(p, nm) + " ON "
             + Dialect.QuoteIdentifier(p, t) + " (" + qcols.ToString() + ")";
+        if (hasNonEmpty && supportsPartial) {
+            ddl = ddl + " WHERE " + Dialect.QuoteIdentifier(p, nonEmptyCol) + " <> ''";
+        }
+        return ddl;
     }
 
-    private static string SafeIndexDdl(int p, string nm, string t, string cols, bool uniq) {
-        string ddl = Dialect.IndexDdl(p, nm, t, cols, uniq);
+    private static string SafeIndexDdl(int p, string nm, string t, string cols,
+                                       bool uniq, string nonEmptyCol = "") {
+        string ddl = Dialect.IndexDdl(p, nm, t, cols, uniq, nonEmptyCol);
         bool supportsIfNotExists = p == DbProvider.SQLite || p == DbProvider.PostgreSQL
             || p == DbProvider.OpenGauss || p == DbProvider.Kingbase;
         if (supportsIfNotExists) {
@@ -689,13 +711,13 @@ public class Dialect {
 
     // 索引不存在时创建；DDL 失败（负返回值）抛 DbException。
     public static void EnsureIndex(IDbExecutor db, string nm, string t, string cols,
-                            bool uniq) {
+                            bool uniq, string nonEmptyCol = "") {
         if (db == null) { throw new ArgumentNullException("db"); }
         int p = db.GetProvider();
         DbResult r = db.Query(Dialect.HasIndexSql(p),
                               Dialect.IndexProbeParams(p, nm, t));
         if (r != null && r.RowCount() > 0 && r.GetInt(0, 0) > 0) { return; }
-        string ddl = Dialect.SafeIndexDdl(p, nm, t, cols, uniq);
+        string ddl = Dialect.SafeIndexDdl(p, nm, t, cols, uniq, nonEmptyCol);
         int n = db.Execute(ddl);
         if (n < 0) {
             throw new DbException("DDL failed: " + ddl, 0, DbProvider.Unknown);
@@ -704,13 +726,13 @@ public class Dialect {
 
     // EnsureIndex 的异步版本。
     public static async bool EnsureIndexAsync(IDbExecutor db, string nm, string t,
-                                       string cols, bool uniq) {
+                                       string cols, bool uniq, string nonEmptyCol = "") {
         if (db == null) { throw new ArgumentNullException("db"); }
         int p = db.GetProvider();
         DbResult r = await db.QueryAsync(Dialect.HasIndexSql(p),
                                          Dialect.IndexProbeParams(p, nm, t));
         if (r != null && r.RowCount() > 0 && r.GetInt(0, 0) > 0) { return true; }
-        string ddl = Dialect.SafeIndexDdl(p, nm, t, cols, uniq);
+        string ddl = Dialect.SafeIndexDdl(p, nm, t, cols, uniq, nonEmptyCol);
         int n = await db.ExecuteAsync(ddl);
         if (n < 0) {
             throw new DbException("DDL failed: " + ddl, 0, DbProvider.Unknown);
