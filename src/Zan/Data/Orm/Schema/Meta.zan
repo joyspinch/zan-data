@@ -155,7 +155,10 @@ public class Meta {
             if (colName.Length == 0) {
                 colName = fname;
             }
-            string ftype = ti.GetFieldType(i);
+            string rawType = ti.GetFieldType(i);
+            string ftype = (rawType != null && rawType.Length > 1 && (rawType[rawType.Length - 1] & 255) == 63)
+                ? rawType.Substring(0, rawType.Length - 1)
+                : rawType;
             int kind = 0;
             bool i64 = false;
             if (ftype == "string") {
@@ -174,6 +177,9 @@ public class Meta {
                 // 登记反向关系（Children/ChildrenOf 反推用），不作为物理
                 // 数据库列；枚举按 int 处理。
                 TypeInfo navTi = ti.GetFieldTypeInfo(i);
+                if (navTi.IsNullable) {
+                    navTi = navTi.ElementType;
+                }
                 if (navTi.Name.Length > 0 && navTi.Kind != "enum") {
                     meta.Navs.Add(new Nav(fname, ftype));
                     continue;

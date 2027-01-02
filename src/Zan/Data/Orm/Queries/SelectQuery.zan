@@ -600,6 +600,7 @@ public partial class SelectQuery<T> {
             int field = owner.FindField(name);
             if (field < 0) { break; }
             TypeInfo target = owner.GetFieldTypeInfo(field);
+            if (target.IsNullable) { target = target.ElementType; }
             if (target.Name.Length == 0 || target.Kind == "enum") { break; }
             if (NavigationBatch<T>.ForeignKey(owner, this.meta, name) < 0) {
                 throw new ArgumentException("Include requires a mapped integer key: " + name + "Id or " + name + "id");

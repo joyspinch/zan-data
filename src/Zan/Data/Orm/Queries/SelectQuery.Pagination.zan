@@ -905,8 +905,12 @@ internal class NavigationBatch<T> {
         int field = owner.FindField(name);
         if (key < 0 || field < 0) { return null; }
         TypeInfo type = owner.GetFieldTypeInfo(field);
+        if (type.IsNullable) { type = type.ElementType; }
         if (type.Name.Length == 0) { return null; }
-        string kind = owner.GetFieldType(key);
+        string rawKind = owner.GetFieldType(key);
+        string kind = (rawKind != null && rawKind.Length > 1 && (rawKind[rawKind.Length - 1] & 255) == 63)
+            ? rawKind.Substring(0, rawKind.Length - 1)
+            : rawKind;
         bool wide = kind == "long" || kind == "ulong";
         Dictionary<long, object?> parents = new Dictionary<long, object?>();
         List<long> ids = new List<long>();
